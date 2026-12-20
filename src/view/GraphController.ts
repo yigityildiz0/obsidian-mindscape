@@ -42,6 +42,9 @@ import { selectGraphFiles } from '../data/graphFiles';
 import { resolveTagLens, toggleTagLens as nextTagLens, topTags } from '../data/tagLens';
 import type { TopTag } from '../data/tagLens';
 
+/** Time of the last automatic rebuild after a lost WebGL context (module-wide, survives view rebuilds). */
+let lastAutoRebuild = 0;
+
 const WARM_CACHE_MIN_COVERAGE = 0.8;
 const ESTABLISHING_MS = 3200;
 // 分级调暗（aDim 目标）：选中/一度=全亮，二度=外壳，其余=淡出。起点值，可眼调。
@@ -261,16 +264,35 @@ export class GraphController {
 		this.frameLoop.setOwner(this.boundWin ?? this.contentEl.ownerDocument.defaultView ?? window);
 	}
 
-	/** Electron GPU 重置 → 遮罩 + 一键重建（前人插件的隐性死因之一） */
+	/**
+	 * Electron GPU reset (sleep/wake, driver reset, display change) → three.js restores the context itself;
+	 * if it has not come back after 2 s, rebuild the view once. A second loss within 30 s shows the click-to-rebuild mask.
+	 */
 	private bindContextLost(canvas: HTMLElement): void {
+		const win = canvas.ownerDocument.defaultView ?? window;
+		let timer = 0;
 		const onLost = (e: Event) => {
-			e.preventDefault();
-			const mask = this.contentEl.createDiv({ cls: 'gx-mask' });
-			const btn = mask.createEl('button', { cls: 'gx-mask-btn', text: t('mask.contextLost') });
-			btn.addEventListener('click', () => this.onContextLost?.());
+			e.preventDefault(); // lets the browser restore the context
+			win.clearTimeout(timer);
+			timer = win.setTimeout(() => {
+				if (Date.now() - lastAutoRebuild > 30_000) {
+					lastAutoRebuild = Date.now();
+					this.onContextLost?.();
+					return;
+				}
+				const mask = this.contentEl.createDiv({ cls: 'gx-mask' });
+				const btn = mask.createEl('button', { cls: 'gx-mask-btn', text: t('mask.contextLost') });
+				btn.addEventListener('click', () => this.onContextLost?.());
+			}, 2000);
 		};
+		const onRestored = () => win.clearTimeout(timer);
 		canvas.addEventListener('webglcontextlost', onLost);
-		this.disposeFns.push(() => canvas.removeEventListener('webglcontextlost', onLost));
+		canvas.addEventListener('webglcontextrestored', onRestored);
+		this.disposeFns.push(() => {
+			win.clearTimeout(timer);
+			canvas.removeEventListener('webglcontextlost', onLost);
+			canvas.removeEventListener('webglcontextrestored', onRestored);
+		});
 	}
 
 	resize(): void {
