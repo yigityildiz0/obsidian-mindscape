@@ -171,6 +171,14 @@ export class CameraDirector {
 		this.focusOrbitActive = false;
 	}
 
+	/**
+	 * The director will move the camera on its own (render on demand must keep frames coming):
+	 * a tween or path, held fly keys, or cruise / tour / focus orbit (running or waiting to resume).
+	 */
+	get animating(): boolean {
+		return this.path !== null || this.tween !== null || this.pressed.size > 0 || this.cruiseEnabled || this.tourActive || this.focusOrbitActive;
+	}
+
 	/** 是否正在跑一段巡游路径（TourDirector 据此决定何时发下一腿） */
 	get onPath(): boolean {
 		return this.path !== null;

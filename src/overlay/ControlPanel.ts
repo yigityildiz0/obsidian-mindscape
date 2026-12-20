@@ -100,6 +100,7 @@ function themeColor(id: string): string {
 export class ControlPanel {
 	readonly statsEl: HTMLElement;
 	readonly advStatsEl: HTMLElement;
+	private qualityStatusEl: HTMLElement | null = null;
 	private root: HTMLElement;
 	private body: HTMLElement;
 	private sliders: Slider[] = [];
@@ -346,9 +347,10 @@ export class ControlPanel {
 		advSum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.advanced'), attr: { title: t('panel.sec.advanced') } });
 		advSec.addEventListener('toggle', () => cb.onSectionToggle('advanced', advSec.open));
 		const advBody = advSec.createDiv({ cls: 'gx-section-body' });
-		const qRow = advBody.createDiv({ cls: 'gx-seg' });
+		// Auto + the four desktop tiers; mobile simulation stays in the settings tab (fewer, calmer buttons)
+		const qRow = advBody.createDiv({ cls: 'gx-seg gx-seg-quality' });
 		const qOpts: { v: GalaxySettings['qualityOverride']; k: Parameters<typeof t>[0] }[] = [
-			{ v: 'auto', k: 'q.auto' }, { v: 'high', k: 'q.high' }, { v: 'low', k: 'q.low' }, { v: 'mobile', k: 'q.mobile' },
+			{ v: 'auto', k: 'q.auto' }, { v: 'low', k: 'q.low' }, { v: 'balanced', k: 'q.balanced' }, { v: 'high', k: 'q.high' }, { v: 'ultra', k: 'q.ultra' },
 		];
 		for (const o of qOpts) {
 			const b = qRow.createEl('button', { text: t(o.k) });
@@ -360,6 +362,7 @@ export class ControlPanel {
 				cb.onQuality();
 			});
 		}
+		this.qualityStatusEl = advBody.createDiv({ cls: 'gx-quality-status' });
 		advBody.createDiv({ cls: 'gx-sub', text: t('quality.autoSub') });
 		// 未解析/孤儿开关已移至「过滤」分区；标签探索在独立 Tags 分区。
 		this.advStatsEl = advBody.createDiv({ cls: 'gx-adv-stats', text: '…' });
@@ -808,6 +811,13 @@ export class ControlPanel {
 		this.starfieldBtn?.setText(this.starfieldLabel());
 		this.buildPresets();
 		this.refreshMarkers();
+	}
+
+	/** Tier actually running (auto pick or manual) and the governor's render scale in percent. */
+	setQualityStatus(tier: 'low' | 'balanced' | 'high' | 'ultra' | 'mobile', scalePct: number): void {
+		if (!this.qualityStatusEl) return;
+		const name = t(`q.${tier}`);
+		this.qualityStatusEl.setText(scalePct < 100 ? t('quality.activeScaled', { tier: name, pct: scalePct }) : t('quality.active', { tier: name }));
 	}
 
 	setTourRunning(on: boolean): void {

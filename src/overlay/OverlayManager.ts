@@ -16,6 +16,9 @@ import {
 
 
 
+/** Font sizes (px) of the fixed label kinds; keep in sync with styles.css. */
+const LABEL_PX = { hub: 12, neighbor: 12, hover: 13.5 } as const;
+
 export interface OverlayCallbacks {
 	openNote: (id: string) => void;
 	focusNode: (index: number) => void;
@@ -31,7 +34,8 @@ export interface OverlayCallbacks {
  */
 export class OverlayManager {
 	private root: HTMLElement;
-	private hubEls: { index: number; el: HTMLElement }[] = [];
+	/** px = font size used for collision boxes (matches styles.css). */
+	private hubEls: { index: number; el: HTMLElement; px: number }[] = [];
 	private labelPool: HTMLElement[] = [];
 	private neighborEls: { index: number; el: HTMLElement }[] = [];
 	private hoverEl: HTMLElement;
@@ -122,6 +126,7 @@ export class OverlayManager {
 		this.hubEls = this.rankedLabels.slice(0, this.hubBudget).map(({ index, node }) => ({
 			index,
 			el: this.acquireHubEl(node.name),
+			px: LABEL_PX.hub,
 		}));
 	}
 
@@ -160,7 +165,7 @@ export class OverlayManager {
 			this.clearLabelTiers(el);
 			el.addClass(`gx-label-t${tier}`);
 			if (major) el.addClass('gx-label-major');
-			return { index, el };
+			return { index, el, px: ADAPTIVE_TIER_PX[tier] };
 		});
 		for (const el of previous.values()) this.releaseHubEl(el);
 	}
@@ -332,12 +337,40 @@ export class OverlayManager {
 		});
 	}
 
-	/** 每帧：投影所有被追踪节点，translate3d 定位（GPU 合成，无重排） */
+	/**
+	 * 每帧：投影所有被追踪节点，translate3d 定位（GPU 合成，无重排）。
+	 * Labels never overlap: hover first, then neighbours, then hubs claim screen boxes; a label whose
+	 * box is taken fades out (CSS transition) instead of stacking on top of another.
+	 */
 	update(w: number, h: number, cameraDistance = this.graphRadius * 2.6, now = performance.now()): void {
 		this.refreshAdaptiveLabels(w, h, cameraDistance, now);
 		const far = this.graphRadius * 2.6;
 		const near = this.graphRadius * 1.2;
-		for (const { index, el } of this.hubEls) {
+		const occupied: LabelBox[] = [];
+		const claim = (index: number, x: number, y: number, px: number): boolean => {
+			const box = labelBox(this.data.nodes[index]?.name ?? '', x, y, px);
+			if (occupied.some((other) => labelBoxesOverlap(box, other))) return false;
+			occupied.push(box);
+			return true;
+		};
+		if (this.hoverIndex >= 0) {
+			const p = this.renderer.projectNode(this.hoverIndex, w, h);
+			if (!p.behind) {
+				claim(this.hoverIndex, p.x, p.y, LABEL_PX.hover);
+				this.hoverEl.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 18).toFixed(1)}px, 0)`;
+			}
+			this.hoverEl.setCssProps({ opacity: p.behind ? '0' : '1' });
+		}
+		for (const { index, el } of this.neighborEls) {
+			const p = this.renderer.projectNode(index, w, h);
+			if (p.behind || index === this.hoverIndex || !claim(index, p.x, p.y, LABEL_PX.neighbor)) {
+				el.setCssProps({ opacity: '0' });
+				continue;
+			}
+			el.setCssProps({ opacity: '0.88' });
+			el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 12).toFixed(1)}px, 0)`;
+		}
+		for (const { index, el, px } of this.hubEls) {
 			if (this.focusFilter && !this.focusFilter(index)) {
 				el.setCssProps({ opacity: '0' });
 				continue;
@@ -353,17 +386,10 @@ export class OverlayManager {
 					? 0.96
 					: 0.82
 				: Math.min(Math.max((far - dist) / (far - near), 0), 1);
-			el.style.opacity = a.toFixed(2);
-			el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 14).toFixed(1)}px, 0)`;
-		}
-		for (const { index, el } of this.neighborEls) {
-			const p = this.renderer.projectNode(index, w, h);
-			el.style.opacity = p.behind ? '0' : '0.85';
-			if (!p.behind) el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 12).toFixed(1)}px, 0)`;
-		}
-		if (this.hoverIndex >= 0) {
-			const p = this.renderer.projectNode(this.hoverIndex, w, h);
-			if (!p.behind) this.hoverEl.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 18).toFixed(1)}px, 0)`;
+			// near-invisible labels do not reserve space; overlapping ones yield to higher priority
+			const shown = a > 0.05 && index !== this.hoverIndex && claim(index, p.x, p.y, px);
+			el.setCssProps({ opacity: shown ? a.toFixed(2) : '0' });
+			if (shown) el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 14).toFixed(1)}px, 0)`;
 		}
 		if (this.cardIndex >= 0 && !this.mobileCard && !this.cardPos) {
 			// 未手动拖动时才自动跟随节点投影

@@ -2,6 +2,7 @@
 // 深空模式：白热核心 + 软边缘；浅色「晨昼」模式：实心墨水圆盘 + 深色 rim（bloom 关）
 // aDim: 聚焦模式下非邻居淡出（0.12..1）
 
+import { NODE_BASE_RADIUS, NODE_MAX_RADIUS } from '../constants';
 import { CURVE_BOW } from './linkCurves';
 import { REVEAL_ACTIVE_SPAN, REVEAL_DELAY_SPAN } from './reveal';
 
@@ -22,9 +23,13 @@ attribute float aDim;
 varying vec3 vColor;
 varying float vGhost;
 varying float vDim;
+varying float vHub;
+varying float vCoverage;
 uniform float uPixelScale; // drawingBufferHeight / (2·tan(fov/2))
 uniform float uSizeMul; // 控制面板「节点大小」倍率
 uniform float uMaxPoint; // 设备像素钳制：穿行星团时防满屏大精灵打爆填充率（M3）
+uniform float uSpriteScale; // sprite grows by this so the halo fits outside the disk (1 = no halo)
+uniform float uMinPoint; // device px floor: sub-pixel nodes stay round and fade instead of shimmering
 uniform float uRevealActive;
 uniform float uRevealProgress;
 uniform float uRevealMaxRadius;
@@ -35,8 +40,12 @@ void main() {
 	vColor = color;
 	vGhost = aGhost;
 	vDim = aDim;
+	vHub = smoothstep(${(NODE_BASE_RADIUS * 2.5).toFixed(2)}, ${NODE_MAX_RADIUS.toFixed(2)}, aSize);
 	vec4 mv = modelViewMatrix * vec4(revealPosition(position), 1.0);
-	gl_PointSize = min(aSize * uSizeMul * uPixelScale / max(-mv.z, 1.0), uMaxPoint);
+	float px = min(aSize * uSizeMul * uPixelScale / max(-mv.z, 1.0), uMaxPoint);
+	// keep the disk's energy when clamping tiny points up to the floor
+	vCoverage = clamp((px * px) / max(uMinPoint * uMinPoint, 0.0001), 0.12, 1.0);
+	gl_PointSize = max(px, uMinPoint) * uSpriteScale;
 	gl_Position = projectionMatrix * mv;
 }
 `;
@@ -45,22 +54,43 @@ export const NODE_FRAGMENT_SHADER = /* glsl */ `
 varying vec3 vColor;
 varying float vGhost;
 varying float vDim;
+varying float vHub;
+varying float vCoverage;
 uniform float uLightMode; // 0 = 深空（白热核心），1 = 晨昼（墨水圆盘 + rim）
+uniform float uDiskR; // disk radius in sprite space (0.5 = no halo room)
+uniform float uHalo; // soft outer halo strength (dark mode, quality tiers with halo)
+uniform float uHubGlow; // HDR lift of hub cores so bloom picks hubs over small nodes
 
 void main() {
 	vec2 uv = gl_PointCoord - 0.5;
 	float d = length(uv);
+	float R = uDiskR;
+	float s = R / 0.5; // keeps the original proportions when the disk shrinks for the halo
+	// analytic AA: at least ~1 device px of edge, never a hard ring
+	float edge = max(0.08 * s, fwidth(d) * 1.25);
+	float disk = 1.0 - smoothstep(R - edge, R, d);
+	float dark = 1.0 - uLightMode;
 
-	float core = smoothstep(0.18, 0.0, d) * 0.55 * (1.0 - vGhost) * (1.0 - uLightMode);
-	vec3 col = mix(vColor, vec3(1.0), core);
+	float core = (1.0 - smoothstep(0.0, 0.18 * s, d)) * 0.55 * (1.0 - vGhost) * dark;
+	vec3 col = mix(vColor, vec3(1.0), core) + vColor * core * uHubGlow * vHub;
 
-	// 晨昼：外缘 1px 深色 rim，让节点「坐在纸上」
-	float rim = smoothstep(0.40, 0.46, d) * smoothstep(0.50, 0.46, d);
+	// 晨昼：外缘深色 rim，让节点「坐在纸上」
+	float rim = smoothstep(0.80 * R, 0.92 * R, d) * (1.0 - smoothstep(0.92 * R, R, d));
 	col = mix(col, col * 0.72, rim * uLightMode);
 
-	float alpha = smoothstep(0.5, 0.42, d) * mix(1.0, 0.45, vGhost) * vDim;
-	if (alpha < 0.01) discard;
-	gl_FragColor = vec4(col, alpha);
+	float halo = 0.0;
+	if (uHalo > 0.0 && R < 0.5) {
+		float h = 1.0 - smoothstep(R - edge, 0.5, d);
+		halo = h * h * uHalo * dark * (1.0 - vGhost);
+	}
+	float alpha = disk + halo * (1.0 - disk);
+	vec3 rgb = (col * disk + vColor * halo * (1.0 - disk)) / max(alpha, 0.0001);
+	alpha *= mix(1.0, 0.45, vGhost) * vDim * vCoverage;
+	if (alpha < 0.003) discard;
+	gl_FragColor = vec4(rgb, alpha);
+	#include <tonemapping_fragment>
+	#include <colorspace_fragment>
+	#include <premultiplied_alpha_fragment>
 }
 `;
 

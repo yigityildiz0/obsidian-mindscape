@@ -5,8 +5,8 @@ export interface LabelBox {
 	bottom: number;
 }
 
-/** 离散字号档位对应的 px（与 styles.css `.gx-label-t0`..`.gx-label-t4` 对齐，避免 JS 注入 fontSize） */
-export const ADAPTIVE_TIER_PX = [10, 11, 12.5, 14, 15] as const;
+/** 离散字号档位对应的 px（与 styles.css `.gx-label-t0`..`.gx-label-t4` 对齐，避免 JS 注入 fontSize）; 12 px floor for readability. */
+export const ADAPTIVE_TIER_PX = [12, 12.5, 13, 14, 15] as const;
 
 /** 每次 120ms 刷新最多扫描的候选节点数上限，防止 3k–10k 大库放大时主线程抖动 */
 export const MAX_ADAPTIVE_SCAN = 600;

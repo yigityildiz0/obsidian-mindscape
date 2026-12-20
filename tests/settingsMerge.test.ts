@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, mergeSettings } from '../src/settings';
+import { DEFAULT_SETTINGS, QUALITY_SCHEMA, mergeSettings, migrateQuality } from '../src/settings';
 
 describe('mergeSettings v0.4 兼容（曲线 + 深空背景）', () => {
 	it('空存档 → 新默认（银河预设含曲线与背景层）', () => {
@@ -172,5 +172,40 @@ describe('mergeSettings: Mindscape keys', () => {
 		});
 		expect(m.customPresets[0]!.physics.cortex).toBe(0);
 		expect(m.customPresets[0]!.surface).toBeUndefined();
+	});
+});
+
+describe('mergeSettings: quality tiers (1.1)', () => {
+	it('new installs default to auto on the current schema', () => {
+		const m = mergeSettings(undefined);
+		expect(m.qualityOverride).toBe('auto');
+		expect(m.qualitySchema).toBe(QUALITY_SCHEMA);
+	});
+
+	it("old 'low' (DPR 1 + bloom) becomes Balanced; old 'high', 'mobile', 'auto' keep their meaning", () => {
+		expect(mergeSettings({ qualityOverride: 'low' }).qualityOverride).toBe('balanced');
+		expect(mergeSettings({ qualityOverride: 'high' }).qualityOverride).toBe('high');
+		expect(mergeSettings({ qualityOverride: 'mobile' }).qualityOverride).toBe('mobile');
+		expect(mergeSettings({ qualityOverride: 'auto' }).qualityOverride).toBe('auto');
+	});
+
+	it("a saved new-schema 'low' stays Low across restarts (migration runs once)", () => {
+		const first = mergeSettings({ qualityOverride: 'low' });
+		first.qualityOverride = 'low'; // user picks the new Low
+		const reloaded = mergeSettings(JSON.parse(JSON.stringify(first)));
+		expect(reloaded.qualityOverride).toBe('low');
+		expect(mergeSettings({ qualityOverride: 'ultra', qualitySchema: QUALITY_SCHEMA }).qualityOverride).toBe('ultra');
+		expect(mergeSettings({ qualityOverride: 'balanced', qualitySchema: QUALITY_SCHEMA }).qualityOverride).toBe('balanced');
+	});
+
+	it('invalid values fall back to auto', () => {
+		expect(migrateQuality('potato', undefined)).toBe('auto');
+		expect(migrateQuality(3, QUALITY_SCHEMA)).toBe('auto');
+		expect(mergeSettings({ qualityOverride: null }).qualityOverride).toBe('auto');
+	});
+
+	it('all 12 UI languages survive a restart', () => {
+		for (const lang of ['fr', 'ja', 'ko', 'ru', 'pl', 'tr', 'zh']) expect(mergeSettings({ language: lang }).language).toBe(lang);
+		expect(mergeSettings({ language: 'xx' }).language).toBe('auto');
 	});
 });

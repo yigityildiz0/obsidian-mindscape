@@ -8,6 +8,7 @@ import { GalaxyView } from '../view/GalaxyView';
 import { mergeSettings } from '../settings';
 import { resolveLang, setLang, t, LANGS } from '../i18n';
 import { isControlScheme } from '../interactions/controlScheme';
+import { QUALITY_PREFS, type QualityPref } from '../quality/tiers';
 import type { LangPref } from '../i18n';
 
 /**
@@ -84,12 +85,14 @@ export class GalaxySettingTab extends PluginSettingTab {
 			.addDropdown((d) =>
 				d
 					.addOption('auto', t('q.auto'))
-					.addOption('high', t('q.high'))
 					.addOption('low', t('q.low'))
+					.addOption('balanced', t('q.balanced'))
+					.addOption('high', t('q.high'))
+					.addOption('ultra', t('q.ultra'))
 					.addOption('mobile', t('q.mobile'))
 					.setValue(s.qualityOverride)
 					.onChange(async (v) => {
-						s.qualityOverride = v === 'high' || v === 'low' || v === 'mobile' ? v : 'auto';
+						s.qualityOverride = QUALITY_PREFS.includes(v as QualityPref) ? (v as QualityPref) : 'auto';
 						await this.plugin.saveSettings();
 						this.eachView((view) => view.controller?.syncFromSettings());
 					}),

@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 import { Notice, Platform, debounce } from 'obsidian';
-import { Color, Spherical, Vector3 } from 'three';
+import { Color, Quaternion, Spherical, Vector3 } from 'three';
 import type { BenchResult, GraphNode } from '../types';
 import type { GalaxySettings } from '../settings';
 import { DEFAULT_SETTINGS, toLayoutParams } from '../settings';
@@ -33,8 +33,9 @@ import { NodeSearchModal } from './SearchModal';
 import { resolveLang, setLang, t } from '../i18n';
 import type { LangPref } from '../i18n';
 import { collectFrames, observeLongTasks, writeBenchResult, sleep } from '../bench/bench';
-import type { QualityTier } from '../quality/tiers';
-import { TIERS } from '../quality/tiers';
+import type { QualityTier, TierId } from '../quality/tiers';
+import { QualityGovernor, TIERS, pickAutoTier, probeGpu } from '../quality/tiers';
+import { demandIntervalMs, frameDemand } from '../timing/renderDemand';
 import { elapsedFrameSeconds, frameDeltaSeconds, progress01, safeFrameSeconds } from '../timing/frameClock';
 import { WindowFrameLoop } from '../timing/windowFrameLoop';
 import { WindowVisibilityBinding } from '../timing/windowVisibility';
@@ -46,6 +47,8 @@ const WARM_CACHE_MIN_COVERAGE = 0.8;
 const ESTABLISHING_MS = 3200;
 // 分级调暗（aDim 目标）：选中/一度=全亮，二度=外壳，其余=淡出。起点值，可眼调。
 const SELECT_DIM = { self: 1, d1: 1, d2: 0.45, rest: 0.12 };
+/** Nothing has changed on screen for this long → stop requesting frames (> adaptive label refresh). */
+const IDLE_AFTER_MS = 160;
 
 /**
  * 唯一的组装点：Store → Layout → Renderer → Director → Overlay → Panel。
@@ -87,10 +90,15 @@ export class GraphController {
 	/** 当前生效的节点调色函数；面板图例要用它取真实颜色，故在此留一份而不只丢给 renderer */
 	private colorFn: NodeColorFn = fallbackColorFn;
 	private tier: QualityTier = TIERS.high;
-	private autoLow = false; // auto 档当前是否降到 low（可双向）
-	private lowFpsChecks = 0;
-	private highFpsChecks = 0;
-	private lastWatchdogAt = 0;
+	/** Auto quality: GPU-picked start tier + frame-time governor (null until first use). */
+	private governor: QualityGovernor | null = null;
+	private governorSampling = false;
+	private tierDropNoticed = false;
+	/** Render on demand: camera pose of the previous frame and when the scene last went still. */
+	private lastCamPos = new Vector3(Infinity, 0, 0);
+	private lastCamQuat = new Quaternion();
+	private idleSince: number | null = null;
+	private reducedMotion = false;
 	private disposed = false;
 	/** WebGL 上下文丢失时由视图重建（GalaxyView 注入） */
 	onContextLost: (() => void) | null = null;
@@ -144,7 +152,9 @@ export class GraphController {
 
 		const container = this.contentEl.createDiv({ cls: 'galaxy-view-canvas' });
 		this.graphRadius = seedRadius(this.store.data.nodes.length) * 1.6;
-		const renderer = new AggregateRenderer(container, this.graphRadius);
+		const startTier = this.pickTier();
+		// canvas MSAA only pays off when the first frames go straight to the canvas (Low)
+		const renderer = new AggregateRenderer(container, this.graphRadius, { antialias: !startTier.composer });
 		this.renderer = renderer;
 		this.applyColorFn();
 		renderer.setData(this.store.data, this.store.positions);
@@ -208,6 +218,7 @@ export class GraphController {
 		this.bindPicking(renderer.renderer.domElement);
 		this.bindContextLost(renderer.renderer.domElement);
 		this.bindVisibility();
+		this.bindWakeEvents();
 		this.resize();
 
 		// 首次导入 2D 配色（仅当从未导入过）
@@ -225,8 +236,10 @@ export class GraphController {
 			// 动画使用不截短的安全 elapsed 保持真实时长；模拟/渲染仍限制长帧避免跳跃（#14）。
 			const animationDeltaS = elapsedFrameSeconds(now, previousNow);
 			const deltaS = frameDeltaSeconds(now, previousNow);
+			let stepped = false;
 			if (!this.paused) {
-				if (!this.renderer?.revealing && this.layout.step()) this.renderer?.updatePositions();
+				stepped = !this.renderer?.revealing && this.layout.step();
+				if (stepped) this.renderer?.updatePositions();
 				if (!this.restartLayoutAfterReveal) this.checkSettled();
 				if (!this.benchMode) {
 					// tick + 相机 update 一起兜底：任一抛错都不能让异常冒泡冻结整个 rAF 循环
@@ -255,7 +268,7 @@ export class GraphController {
 				this.overlay?.update(w, h, cameraDistance, now);
 			}
 			this.updateHud(now);
-			this.watchdog(now);
+			this.scheduleNext(now, previousNow, stepped);
 		};
 		this.frameLoop = new WindowFrameLoop(loop);
 		this.frameLoop.setOwner(this.boundWin ?? this.contentEl.ownerDocument.defaultView ?? window);
@@ -278,6 +291,7 @@ export class GraphController {
 		if (this.contentEl.ownerDocument.defaultView !== this.boundWin) this.rebindVisibility();
 		const { clientWidth: w, clientHeight: h } = this.contentEl;
 		this.renderer?.resize(w, h);
+		this.requestRender();
 	}
 
 	// ---------- 暖启动与开场镜头 ----------
@@ -347,7 +361,8 @@ export class GraphController {
 				this.layout.dispose();
 				this.restartLayoutAfterReveal = true;
 			}
-			renderer.playReveal(2600); // 创世动画：节点从中心波次绽放（G2.5 反馈）
+			this.requestRender();
+			if (!this.reducedMotion) renderer.playReveal(2600); // 创世动画：节点从中心波次绽放（G2.5 反馈）
 			this.frameLoop?.resetClock(); // 预编译耗时不计入揭示进度
 			this.shot = { elapsedMs: 0, durMs: ESTABLISHING_MS, fromBloom: this.settings.bloom.strength * 1.8 };
 		}, 450);
@@ -402,6 +417,7 @@ export class GraphController {
 	}
 
 	private onDataChanged(): void {
+		this.requestRender();
 		this.topTagList = topTags(this.store.data, 12, this.settings.tagLens);
 		this.indexById = null;
 		this.pulses?.clear(); // node indices are about to change
@@ -442,71 +458,162 @@ export class GraphController {
 
 	// ---------- 质量档位（M4） ----------
 
-	/** Platform.isMobile 硬上限；手动覆盖绝对优先；auto=high+看门狗 */
+	/** Platform.isMobile is a hard cap; a manual choice always wins; auto = GPU pick + governor. */
 	private pickTier(): QualityTier {
 		if (Platform.isMobile) return TIERS.mobile;
 		const o = this.settings.qualityOverride;
-		if (o === 'high' || o === 'low' || o === 'mobile') return TIERS[o];
-		return this.autoLow ? TIERS.low : TIERS.high;
+		if (o !== 'auto') return TIERS[o];
+		return TIERS[this.autoGovernor().tier];
+	}
+
+	/** Lazily probe the GPU once and seed the governor from it. */
+	private autoGovernor(): QualityGovernor {
+		if (this.governor) return this.governor;
+		const win = this.contentEl.ownerDocument.defaultView ?? window;
+		const nav = win.navigator as Navigator & { deviceMemory?: number };
+		const pick = pickAutoTier({
+			gpu: probeGpu(this.contentEl.ownerDocument),
+			devicePixelRatio: win.devicePixelRatio || 1,
+			viewportW: this.contentEl.clientWidth || win.innerWidth,
+			viewportH: this.contentEl.clientHeight || win.innerHeight,
+			hardwareConcurrency: nav.hardwareConcurrency,
+			deviceMemory: nav.deviceMemory,
+		});
+		this.governor = new QualityGovernor(pick.start, pick.ceiling);
+		return this.governor;
+	}
+
+	private get autoQuality(): boolean {
+		return !Platform.isMobile && this.settings.qualityOverride === 'auto';
 	}
 
 	applyTier(): void {
 		const prev = this.tier.id;
 		this.tier = this.pickTier();
+		const auto = this.autoQuality;
+		if (this.governor) this.governor.enabled = auto;
 		if (this.tier.id === 'mobile') this.tour?.abort(); // 移动档禁用巡游（面板分区也隐藏）
 		this.renderer?.applyTier(this.tier, this.settings.bloom.strength);
+		this.renderer?.setRenderScale(auto && this.governor ? this.governor.renderScale : 1);
 		this.overlay?.setBudgets(this.tier.hubLabels, this.tier.neighborLabels, this.tier.id === 'mobile');
 		this.contentEl.toggleClass('gx-mobile', this.tier.id === 'mobile');
-		const total = selectGraphFiles(this.app.vault.getFiles()).length;
 		this.store.setCaps(this.tier.nodeCap, this.tier.linkCap); // 变化时触发重建
-		if (this.tier.nodeCap !== null && total > this.tier.nodeCap && prev !== this.tier.id) {
-			new Notice(t('notice.mobileCap', { n: this.tier.nodeCap, total }));
+		if (this.tier.nodeCap !== null && prev !== this.tier.id) {
+			const total = selectGraphFiles(this.app.vault.getFiles()).length;
+			if (total > this.tier.nodeCap) new Notice(t('notice.mobileCap', { n: this.tier.nodeCap, total }));
 		}
+		this.refreshQualityStatus();
+		this.requestRender();
+	}
+
+	/** Panel line under the quality buttons: the tier actually running (and its render scale). */
+	private refreshQualityStatus(): void {
+		const scale = this.autoQuality && this.governor ? this.governor.renderScale : 1;
+		this.panel?.setQualityStatus(this.tier.id, Math.round(scale * 100));
 	}
 
 	/**
-	 * 沉降后 FPS 看门狗（v0.3 双向 + 迟滞）：auto 档从 high 起步，优先给最高画质。
-	 * 在 high：连续 3×5s 采样 <30fps → 降到 low。在 low：连续 4×5s 采样 >55fps（有余量）→ 升回 high。
-	 * 不同阈值 + 不同次数 = 迟滞，防止在临界点反复抖动。
+	 * Feed the governor with continuous, uncapped frames of a settled scene. Idle gaps, capped
+	 * ambient frames, reveals and benchmarks are not samples; an interruption restarts its hold timers.
 	 */
-	private watchdog(now: number): void {
-		if (Platform.isMobile) return;
-		if (this.settings.qualityOverride !== 'auto' || !this.layout.isSettled() || this.benchRunning || this.paused) return;
-		if (now - this.lastWatchdogAt < 5000) return;
-		this.lastWatchdogAt = now;
-		const fps = this.hudFrames.length;
-		if (fps <= 0) return;
-		if (!this.autoLow) {
-			if (fps < 30) {
-				this.lowFpsChecks++;
-				this.highFpsChecks = 0;
-				if (this.lowFpsChecks >= 3) {
-					this.autoLow = true;
-					this.lowFpsChecks = 0;
-					this.applyTier();
-					new Notice(t('notice.watchdog'));
-				}
-			} else {
-				this.lowFpsChecks = 0;
+	private sampleGovernor(now: number, previousNow: number | null, sampleable: boolean): void {
+		const g = this.governor;
+		if (!g || !this.autoQuality) return;
+		if (!sampleable || previousNow === null) {
+			if (this.governorSampling) g.interrupt();
+			this.governorSampling = false;
+			return;
+		}
+		this.governorSampling = true;
+		const prevTier: TierId = g.tier;
+		if (!g.sample(now, now - previousNow)) return;
+		if (g.tier !== prevTier) {
+			const dropped = TIERS[g.tier].starScale < TIERS[prevTier].starScale;
+			this.applyTier();
+			if (dropped && !this.tierDropNoticed) {
+				this.tierDropNoticed = true;
+				new Notice(t('notice.watchdog'));
 			}
 		} else {
-			if (fps > 55) {
-				this.highFpsChecks++;
-				this.lowFpsChecks = 0;
-				if (this.highFpsChecks >= 4) {
-					this.autoLow = false;
-					this.highFpsChecks = 0;
-					this.applyTier(); // 有余量 → 升回最高画质
-				}
-			} else {
-				this.highFpsChecks = 0;
-			}
+			this.renderer?.setRenderScale(g.renderScale);
+			this.refreshQualityStatus();
 		}
+	}
+
+	// ---------- 按需渲染 (render on demand) ----------
+
+	/** Wake the frame loop: input, setting/data change, pulse, resize. Cheap and idempotent. */
+	requestRender(): void {
+		this.idleSince = null;
+		this.frameLoop?.wake();
+	}
+
+	/** Any pointer/key/form activity inside the view (canvas, panel, nav, card) wakes rendering. */
+	private bindWakeEvents(): void {
+		const wake = () => this.requestRender();
+		// a bare hover move only matters when the hovered node changes (setHovered wakes then)
+		const onMove = (e: PointerEvent) => {
+			if (e.buttons !== 0) this.requestRender();
+		};
+		const types = ['pointerdown', 'pointerup', 'wheel', 'keydown', 'keyup', 'input', 'change', 'focusin'] as const;
+		for (const type of types) this.contentEl.addEventListener(type, wake, { capture: true, passive: true });
+		this.contentEl.addEventListener('pointermove', onMove, { capture: true, passive: true });
+		this.disposeFns.push(() => {
+			for (const type of types) this.contentEl.removeEventListener(type, wake, { capture: true });
+			this.contentEl.removeEventListener('pointermove', onMove, { capture: true });
+		});
+	}
+
+	private cameraMoved(): boolean {
+		const cam = this.renderer?.camera;
+		if (!cam) return false;
+		const dist = this.director ? cam.position.distanceTo(this.director.target) : this.graphRadius;
+		const eps = Math.max(dist * 1e-5, 1e-6);
+		const moved = cam.position.distanceToSquared(this.lastCamPos) > eps * eps || 1 - Math.abs(cam.quaternion.dot(this.lastCamQuat)) > 1e-11;
+		this.lastCamPos.copy(cam.position);
+		this.lastCamQuat.copy(cam.quaternion);
+		return moved;
+	}
+
+	/** After each frame: decide continuous / ambient (maybe capped) / idle, and sample the governor. */
+	private scheduleNext(now: number, previousNow: number | null, stepped: boolean): void {
+		const loop = this.frameLoop;
+		const renderer = this.renderer;
+		if (!loop || !renderer) return;
+		if (this.paused) {
+			this.sampleGovernor(now, previousNow, false);
+			loop.sleep(); // the visibility binding wakes us
+			return;
+		}
+		const layoutActive = stepped || !this.layout.isSettled() || this.restartLayoutAfterReveal;
+		const effects = renderer.animating || this.shot !== null || this.maskEl !== null;
+		const demand = frameDemand({
+			layoutActive,
+			cameraMoving: this.cameraMoved(),
+			directorAnimating: (this.director?.animating ?? false) || (this.tour?.isRunning ?? false),
+			effectsAnimating: effects,
+			pulsesAlive: this.pulses?.alive ?? false,
+			ambient: renderer.ambientActive,
+			bench: this.benchMode || this.benchRunning,
+		});
+		const interval = demandIntervalMs(demand, this.tier.ambientFps);
+		loop.setMinInterval(interval);
+		this.sampleGovernor(now, previousNow, demand !== 'idle' && interval === 0 && !layoutActive && !effects && !this.benchRunning);
+		if (demand !== 'idle') {
+			this.idleSince = null;
+			return;
+		}
+		this.idleSince ??= now;
+		if (now - this.idleSince < IDLE_AFTER_MS) return;
+		this.idleSince = null;
+		loop.sleep();
+		this.showIdleHud();
 	}
 
 	// ---------- 设置与视觉方向 ----------
 
 	private applySettings(): void {
+		this.requestRender();
 		const s = this.settings;
 		this.renderer?.setBloomParams(s.bloom);
 		this.renderer?.setNodeScale(s.look.nodeSize);
@@ -731,6 +838,7 @@ export class GraphController {
 		}
 		this.renderer?.playReveal();
 		this.frameLoop?.resetClock();
+		this.requestRender();
 	}
 
 	/** 在已导入的颜色组之间洗牌（同组不变，颜色互换） */
@@ -790,6 +898,7 @@ export class GraphController {
 	/** preset + surface + app 主题 → tokens（adaptive 深色与深空共用场景） */
 	applyPreset(surface: Surface = this.settings.surface): void {
 		if (!this.renderer) return;
+		this.requestRender();
 		const tokens = this.tokensFor(surface);
 		this.renderer.applyTokens(tokens, this.settings.bloom.strength);
 		this.panel?.setPanelTheme(tokens.lightMode ? 'gx-theme-light' : 'gx-theme-dark');
@@ -799,6 +908,7 @@ export class GraphController {
 
 	/** workspace css-change（由视图转发） */
 	onCssChange(): void {
+		this.requestRender();
 		if (this.settings.preset === 'adaptive' || this.settings.surface !== 'space') this.applyPreset();
 		if (this.settings.colorTheme === 'mono') {
 			const mono = COLOR_THEMES.find((th) => th.id === 'mono');
@@ -833,6 +943,7 @@ export class GraphController {
 		const renderer = this.renderer;
 		const director = this.director;
 		if (!renderer || !director) return;
+		this.requestRender();
 		const changed = this.selected !== index;
 		this.selected = index;
 		if (changed) this.onNodeEvent?.('select', this.store.data.nodes[index]?.id ?? null);
@@ -874,6 +985,7 @@ export class GraphController {
 	}
 
 	clearSelection(): void {
+		this.requestRender();
 		if (this.selected >= 0) this.onNodeEvent?.('select', null);
 		this.selected = -1;
 		this.overlay?.setSelection(-1, new Set());
@@ -914,6 +1026,7 @@ export class GraphController {
 	/** 面板「漫游」按钮 / 命令：开始或停止氛围自动巡游 */
 	toggleTour(): void {
 		if (!this.tour) return;
+		this.requestRender();
 		try {
 			if (this.tour.isRunning) {
 				this.tour.stop();
@@ -1043,6 +1156,9 @@ export class GraphController {
 		this.overlay?.setHover(i);
 		if (i === this.hovered) return;
 		this.hovered = i;
+		this.requestRender();
+		// links of the hovered node light up a little (the selected node already has its own layer)
+		this.renderer?.setHoverLinks(i >= 0 && i !== this.selected ? neighborhood(this.store.adjacency, i, 1).linkTier1 : []);
 		this.onNodeEvent?.('hover', i >= 0 ? (this.store.data.nodes[i]?.id ?? null) : null);
 	}
 
@@ -1070,7 +1186,10 @@ export class GraphController {
 	private bindReducedMotion(): void {
 		const win = this.contentEl.ownerDocument.defaultView ?? window;
 		const q = win.matchMedia('(prefers-reduced-motion: reduce)');
-		const apply = () => this.pulses?.setReducedMotion(q.matches);
+		const apply = () => {
+			this.reducedMotion = q.matches;
+			this.pulses?.setReducedMotion(q.matches);
+		};
 		apply();
 		q.addEventListener('change', apply);
 		this.disposeFns.push(() => q.removeEventListener('change', apply));
@@ -1108,6 +1227,7 @@ export class GraphController {
 		if (!ev?.path || !this.pulses || this.paused) return; // hidden view: do not queue stale effects
 		const node = this.indexOfPath(ev.path);
 		if (node < 0) return;
+		this.requestRender();
 		this.pulses.push({ node, lane: ev.lane, color: ev.color, linkedToPrev: ev.linkedToPrev, style: readPulseStyle(api) });
 	}
 
@@ -1117,6 +1237,7 @@ export class GraphController {
 		this.visibilityBinding = new WindowVisibilityBinding(this.contentEl, (paused) => {
 			if (this.paused !== paused) this.frameLoop?.resetClock();
 			this.paused = paused;
+			if (!paused) this.requestRender();
 		});
 		this.rebindVisibility();
 	}
@@ -1132,9 +1253,8 @@ export class GraphController {
 		const win = doc.defaultView ?? window;
 		if (this.boundWin !== win) {
 			this.hudFrames = [];
-			this.lastWatchdogAt = 0;
-			this.lowFpsChecks = 0;
-			this.highFpsChecks = 0;
+			this.governor?.interrupt();
+			this.governorSampling = false;
 		}
 		this.boundWin = win;
 		this.visibilityBinding?.bind(win, doc);
@@ -1238,9 +1358,7 @@ export class GraphController {
 				this.saveSoon();
 			},
 			onQuality: () => {
-				this.autoLow = false;
-				this.lowFpsChecks = 0;
-				this.highFpsChecks = 0;
+				this.governor?.resetWindow(performance.now());
 				this.applyTier();
 				this.saveSoon();
 			},
@@ -1275,6 +1393,7 @@ export class GraphController {
 		}));
 		// a rebuilt panel (language change) must keep the light/dark class of the current tokens
 		if (this.renderer) panel.setPanelTheme(this.renderer.currentTokens.lightMode ? 'gx-theme-light' : 'gx-theme-dark');
+		this.refreshQualityStatus();
 	}
 
 	/** 只复位标签可视化，不碰预设、文件夹配色、过滤或导航。 */
@@ -1294,6 +1413,7 @@ export class GraphController {
 
 	/** 语言切换后：销毁旧面板、按当前语言重建 */
 	rebuildPanel(): void {
+		this.requestRender();
 		this.panel?.dispose();
 		this.panel = null;
 		this.buildPanel();
@@ -1313,15 +1433,14 @@ export class GraphController {
 	refreshLayoutParams(): void {
 		this.layout.updateParams(toLayoutParams(this.settings.physics));
 		this.wasSettled = false;
+		this.requestRender();
 	}
 
 	/** 设置页改动耐久偏好后，把它们重新应用到本视图 */
 	syncFromSettings(): void {
 		this.applySettings();
 		this.applyPreset();
-		this.autoLow = false;
-		this.lowFpsChecks = 0;
-		this.highFpsChecks = 0;
+		this.governor?.resetWindow(performance.now());
 		this.applyTier(); // 内部按 qualityOverride 重选档 + store.setCaps
 		this.store.setIncludeOrphans(this.settings.showOrphans);
 		this.store.setIncludeUnresolved(this.settings.showUnresolved);
@@ -1334,6 +1453,13 @@ export class GraphController {
 		this.panel?.refreshAll();
 	}
 
+	/** HUD while asleep: fps would read stale, so say the view is idle instead. */
+	private showIdleHud(): void {
+		const c = this.counts;
+		this.hudFrames = [];
+		this.panel?.advStatsEl?.setText(`${t('hud.idle')} · ${this.renderer?.drawCalls ?? 0} calls · ${c.nodes}n/${c.links}l · ${t('hud.settled')}`);
+	}
+
 	private updateHud(now: number): void {
 		this.hudFrames.push(now); // 每帧都记（看门狗用），仅文本节流
 		while (this.hudFrames.length > 0 && now - (this.hudFrames[0] ?? 0) > 1000) this.hudFrames.shift();
@@ -1341,7 +1467,7 @@ export class GraphController {
 		const c = this.counts;
 		this.panel?.statsEl?.setText(t('hud.notes', { n: c.nodes })); // 头部：只留笔记数
 		this.panel?.advStatsEl?.setText(
-			`${this.hudFrames.length} fps · ${this.renderer?.drawCalls ?? 0} calls · ${c.nodes}n/${c.links}l · ` +
+			`${this.hudFrames.length} fps · ${this.tier.id} ${(this.renderer?.pixelRatio ?? 1).toFixed(2)}× · ${this.renderer?.drawCalls ?? 0} calls · ${c.nodes}n/${c.links}l · ` +
 				`${this.layout.isSettled() ? t('hud.settled') : t('hud.layouting')}`,
 		); // fps/技术指标下放到「高级」
 	}
@@ -1403,6 +1529,8 @@ export class GraphController {
 			bloom: renderer.getBloomStrength() > 0,
 			drawCalls: renderer.drawCalls,
 			renderer: 'aggregate',
+			tier: this.tier.id,
+			pixelRatio: renderer.pixelRatio,
 			...stats,
 		};
 		await writeBenchResult(this.app, result);
