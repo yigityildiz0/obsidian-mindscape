@@ -156,3 +156,52 @@ export function fillLinkPositions(
 		}
 	}
 }
+
+/**
+ * A point at parameter u ∈ [0,1] on the same quadratic arc fillLinkPositions draws for an edge
+ * (control point pushed radially away from the origin by bowFactor × edge length).
+ * Pass bowFactor = curvature × CURVE_BOW to follow a rendered link; 0 gives the straight segment.
+ */
+export function arcPoint(
+	sx: number, sy: number, sz: number,
+	tx: number, ty: number, tz: number,
+	bowFactor: number,
+	u: number,
+	out: { x: number; y: number; z: number },
+): { x: number; y: number; z: number } {
+	const w0 = (1 - u) * (1 - u);
+	const w1 = 2 * (1 - u) * u;
+	const w2 = u * u;
+	if (bowFactor <= 0) {
+		out.x = sx + (tx - sx) * u;
+		out.y = sy + (ty - sy) * u;
+		out.z = sz + (tz - sz) * u;
+		return out;
+	}
+	const mx = (sx + tx) / 2;
+	const my = (sy + ty) / 2;
+	const mz = (sz + tz) / 2;
+	const len = Math.hypot(tx - sx, ty - sy, tz - sz);
+	const mr = Math.hypot(mx, my, mz);
+	let dx = 1;
+	let dy = 0;
+	let dz = 0;
+	if (mr > 1e-3) {
+		dx = mx / mr;
+		dy = my / mr;
+		dz = mz / mr;
+	} else {
+		const ex = tx - sx;
+		const ez = tz - sz;
+		const pl = Math.hypot(ez, ex);
+		if (pl > 1e-6) {
+			dx = ez / pl;
+			dz = -ex / pl;
+		}
+	}
+	const h = bowFactor * len;
+	out.x = w0 * sx + w1 * (mx + dx * h) + w2 * tx;
+	out.y = w0 * sy + w1 * (my + dy * h) + w2 * ty;
+	out.z = w0 * sz + w1 * (mz + dz * h) + w2 * tz;
+	return out;
+}

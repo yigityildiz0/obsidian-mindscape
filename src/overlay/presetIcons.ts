@@ -29,6 +29,22 @@ const ICONS: Record<string, Shape[]> = {
 		P('M12 3 L12 6'), P('M12 18 L12 21'), P('M3 12 L6 12'), P('M18 12 L21 12'),
 		P('M6 6 L8 8'), P('M16 16 L18 18'), P('M18 6 L16 8'), P('M8 16 L6 18'),
 	],
+	// —— Mindscape additions ——
+	cortex: [
+		P('M11.2 5.5 C 7 4.5 3.8 7.5 4.4 11 C 3.6 14.5 6.5 18.5 11.2 17.5 Z'),
+		P('M12.8 5.5 C 17 4.5 20.2 7.5 19.6 11 C 20.4 14.5 17.5 18.5 12.8 17.5 Z'),
+		P('M7 9.5 C 8.5 10.5 8.5 12 7 13'),
+		P('M17 9.5 C 15.5 10.5 15.5 12 17 13'),
+	],
+	synapse: [DOT(5.5, 12, 1.8), DOT(18.5, 7, 1.4), DOT(17.5, 17.5, 1.4), P('M5.5 12 L18.5 7'), P('M5.5 12 L17.5 17.5'), DOT(12, 9.5, 0.9)],
+	paper: [
+		P('M6 3.5 L15 3.5 L19 7.5 L19 20.5 L6 20.5 Z'),
+		P('M15 3.5 L15 7.5 L19 7.5'),
+		DOT(9.5, 15, 1.1), DOT(15, 12, 1.1), P('M9.5 15 L15 12'),
+	],
+	ink: [
+		{ tag: 'path', attr: { d: 'M12 3.5 C 15.5 8.5 17.5 11.5 17.5 14.5 A 5.5 5.5 0 0 1 6.5 14.5 C 6.5 11.5 8.5 8.5 12 3.5 Z', fill: 'currentColor', 'fill-opacity': 0.25 } },
+	],
 	custom: [{ tag: 'path', attr: { d: 'M12 4 L14.2 9.2 L20 9.7 L15.6 13.5 L17 19 L12 16 L7 19 L8.4 13.5 L4 9.7 L9.8 9.2 Z', fill: 'currentColor', 'fill-opacity': 0.28 } }],
 };
 
@@ -37,6 +53,6 @@ export function drawPresetIcon(parent: HTMLElement, id: string, color: string): 
 	const svg = parent.createSvg('svg', {
 		attr: { viewBox: '0 0 24 24', width: 18, height: 18, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
 	});
-	svg.style.color = color;
+	svg.style.setProperty('color', color);
 	for (const s of ICONS[id] ?? ICONS['custom'] ?? []) svg.createSvg(s.tag, { attr: s.attr });
 }

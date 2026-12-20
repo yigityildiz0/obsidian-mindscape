@@ -1,4 +1,6 @@
-export const VIEW_TYPE_GALAXY = 'galaxy-view';
+export const VIEW_TYPE_MINDSCAPE = 'mindscape-view';
+/** Pointer travel (px) above which a press is a drag, not a click. Shared by camera and picking. */
+export const DRAG_THRESHOLD_PX = 4;
 // 力学/辉光/外观的默认值与持久化见 src/settings.ts
 
 // 节点尺寸（世界单位）：2.2×(1+0.5√degree)，上限 6 倍——枢纽不能吞掉画面

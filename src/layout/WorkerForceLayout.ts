@@ -1,6 +1,7 @@
 import workerSource from 'worker:./forceWorker.ts';
 import type { GraphData, LayoutParams } from '../types';
 import type { LayoutEngine } from './LayoutEngine';
+import { cortexGroups } from './galaxyForces';
 
 interface TickMsg {
 	type: 'tick';
@@ -57,6 +58,7 @@ export class WorkerForceLayout implements LayoutEngine {
 		});
 		const degrees = new Float32Array(n);
 		data.nodes.forEach((node, i) => (degrees[i] = Math.max(node.degree, 1)));
+		const groups = cortexGroups(data.nodes);
 		const bufA = new ArrayBuffer(n * 3 * 4);
 		const bufB = new ArrayBuffer(n * 3 * 4);
 
@@ -68,12 +70,13 @@ export class WorkerForceLayout implements LayoutEngine {
 				positions: posCopy.buffer,
 				links: linkIdx.buffer,
 				degrees: degrees.buffer,
+				groups: groups.buffer,
 				params,
 				initialAlpha,
 				bufA,
 				bufB,
 			},
-			[posCopy.buffer, linkIdx.buffer, degrees.buffer, bufA, bufB],
+			[posCopy.buffer, linkIdx.buffer, degrees.buffer, groups.buffer, bufA, bufB],
 		);
 	}
 

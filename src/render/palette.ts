@@ -12,8 +12,17 @@ interface ColorTerm {
 	value: string; // 已去引号、转小写
 }
 
+/**
+ * Query expression: an OR of AND-groups; parentheses nest, `-( … )` negates a group.
+ * A plain term list (`path:a tag:x`) is a single AND-group, which keeps the upstream semantics.
+ */
+type ColorExpr =
+	| { op: 'or' | 'and'; items: ColorExpr[] }
+	| { op: 'not'; item: ColorExpr }
+	| { op: 'term'; term: ColorTerm };
+
 interface ParsedColorGroup {
-	terms: ColorTerm[];
+	expr: ColorExpr;
 	color: Color;
 }
 
@@ -25,14 +34,15 @@ function unquote(s: string): string {
 	return t;
 }
 
-/**
- * 解析 Obsidian 2D 图谱颜色组查询（issue #23）：
- * 支持带引号含空格路径（path:"Daily Notes"）、大小写不敏感、file:、tag:/#tag、-取反与空格隐式 AND。
- */
-function parseColorQuery(raw: string): ColorTerm[] {
+/** Split on whitespace outside quotes; `(`, `-(` and `)` become their own tokens. */
+function tokenize(raw: string): string[] {
 	const tokens: string[] = [];
 	let cur = '';
 	let quote: '"' | "'" | null = null;
+	const flush = () => {
+		if (cur) tokens.push(cur);
+		cur = '';
+	};
 	for (let i = 0; i < raw.length; i++) {
 		const ch = raw[i]!;
 		if (quote) {
@@ -41,40 +51,100 @@ function parseColorQuery(raw: string): ColorTerm[] {
 		} else if (ch === '"' || ch === "'") {
 			quote = ch;
 			cur += ch;
-		} else if (/\s/.test(ch)) {
-			if (cur) {
-				tokens.push(cur);
+		} else if (ch === '(') {
+			if (cur === '-') {
 				cur = '';
+				tokens.push('-(');
+			} else {
+				flush();
+				tokens.push('(');
 			}
+		} else if (ch === ')') {
+			flush();
+			tokens.push(')');
+		} else if (/\s/.test(ch)) {
+			flush();
 		} else {
 			cur += ch;
 		}
 	}
-	if (cur) tokens.push(cur);
+	flush();
+	return tokens;
+}
 
-	const terms: ColorTerm[] = [];
-	for (const tok of tokens) {
-		const negated = tok.startsWith('-') && tok.length > 1;
-		const body = unquote(negated ? tok.slice(1) : tok).trim();
-		if (!body) continue;
-		const lower = body.toLowerCase();
-		if (lower.startsWith('path:')) {
-			const val = unquote(body.slice(5)).trim().replace(/^\/+/, '').toLowerCase();
-			if (val) terms.push({ negated, kind: 'path', value: val });
-		} else if (lower.startsWith('file:')) {
-			const val = unquote(body.slice(5)).trim().toLowerCase();
-			if (val) terms.push({ negated, kind: 'file', value: val });
-		} else if (lower.startsWith('tag:')) {
-			const rawTag = unquote(body.slice(4)).trim().toLowerCase();
-			const val = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
-			if (val.length > 1) terms.push({ negated, kind: 'tag', value: val });
-		} else if (body.startsWith('#') && body.length > 1) {
-			terms.push({ negated, kind: 'tag', value: body.toLowerCase() });
-		} else {
-			terms.push({ negated, kind: 'any', value: lower });
-		}
+/** One search term (path:/file:/tag:/#tag/bare word, optional leading `-`); null when empty. */
+function parseTerm(tok: string): ColorTerm | null {
+	const negated = tok.startsWith('-') && tok.length > 1;
+	const body = unquote(negated ? tok.slice(1) : tok).trim();
+	if (!body) return null;
+	const lower = body.toLowerCase();
+	if (lower.startsWith('path:')) {
+		const val = unquote(body.slice(5)).trim().replace(/^\/+/, '').toLowerCase();
+		return val ? { negated, kind: 'path', value: val } : null;
 	}
-	return terms;
+	if (lower.startsWith('file:')) {
+		const val = unquote(body.slice(5)).trim().toLowerCase();
+		return val ? { negated, kind: 'file', value: val } : null;
+	}
+	if (lower.startsWith('tag:')) {
+		const rawTag = unquote(body.slice(4)).trim().toLowerCase();
+		const val = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
+		return val.length > 1 ? { negated, kind: 'tag', value: val } : null;
+	}
+	if (body.startsWith('#') && body.length > 1) return { negated, kind: 'tag', value: body.toLowerCase() };
+	return { negated, kind: 'any', value: lower };
+}
+
+/**
+ * Parse an Obsidian graph color-group query (issue #23 + Mindscape):
+ * quoted paths with spaces, case-insensitive, file:, tag:/#tag, `-` negation, implicit AND,
+ * top-level `OR` (uppercase, as in Obsidian search) and parenthesised groups.
+ */
+function parseColorQuery(raw: string): ColorExpr {
+	const tokens = tokenize(raw);
+	let pos = 0;
+	const parseOr = (): ColorExpr => {
+		const items = [parseAnd()];
+		while (tokens[pos] === 'OR') {
+			pos++;
+			items.push(parseAnd());
+		}
+		return items.length === 1 ? items[0]! : { op: 'or', items };
+	};
+	const parseAnd = (): ColorExpr => {
+		const items: ColorExpr[] = [];
+		while (pos < tokens.length && tokens[pos] !== 'OR' && tokens[pos] !== ')') {
+			const tok = tokens[pos++]!;
+			if (tok === '(' || tok === '-(') {
+				const inner = parseOr();
+				if (tokens[pos] === ')') pos++;
+				items.push(tok === '-(' ? { op: 'not', item: inner } : inner);
+			} else {
+				const term = parseTerm(tok);
+				if (term) items.push({ op: 'term', term });
+			}
+		}
+		return items.length === 1 ? items[0]! : { op: 'and', items };
+	};
+	const parts: ColorExpr[] = [];
+	while (pos < tokens.length) {
+		parts.push(parseOr());
+		if (tokens[pos] === ')') pos++; // stray closing paren: skip it and keep ANDing
+	}
+	return parts.length === 1 ? parts[0]! : { op: 'and', items: parts };
+}
+
+/** Every term in an expression (for tag detection). */
+function termsOf(expr: ColorExpr, out: ColorTerm[] = []): ColorTerm[] {
+	if (expr.op === 'term') out.push(expr.term);
+	else if (expr.op === 'not') termsOf(expr.item, out);
+	else for (const e of expr.items) termsOf(e, out);
+	return out;
+}
+
+/** The single term an expression reduces to, or null when it has structure (OR, groups, several terms). */
+function singleTerm(expr: ColorExpr): ColorTerm | null {
+	return expr.op === 'term' ? expr.term : null;
 }
 
 function matchesTerm(node: GraphNode, term: ColorTerm): boolean {
@@ -97,22 +167,35 @@ function matchesTerm(node: GraphNode, term: ColorTerm): boolean {
 	return term.negated ? !hit : hit;
 }
 
+function matchesExpr(node: GraphNode, expr: ColorExpr): boolean {
+	switch (expr.op) {
+		case 'term':
+			return matchesTerm(node, expr.term);
+		case 'not':
+			return !matchesExpr(node, expr.item);
+		case 'and':
+			return expr.items.length > 0 && expr.items.every((e) => matchesExpr(node, e));
+		case 'or':
+			return expr.items.some((e) => matchesExpr(node, e));
+	}
+}
+
 function matchesGroup(node: GraphNode, group: ParsedColorGroup): boolean {
-	return group.terms.length > 0 && group.terms.every((t) => matchesTerm(node, t));
+	return matchesExpr(node, group.expr);
 }
 
 /** 判断颜色组里是否含 tag:/# 规则（用于按需读取标签元数据，无规则时保持零标签读取成本） */
 export function colorGroupsNeedTags(groups: readonly ColorGroup[]): boolean {
-	return groups.some((g) => parseColorQuery(g.query).some((t) => t.kind === 'tag'));
+	return groups.some((g) => termsOf(parseColorQuery(g.query)).some((t) => t.kind === 'tag'));
 }
 
 /**
  * 用户的 2D 图谱配色 → 节点调色函数。
- * 语义对齐自带图谱：自上而下首个命中生效，大小写不敏感，支持 path:"带空格目录" / file: / tag: / -取反；无命中走回退调色板。
+ * 语义对齐自带图谱：自上而下首个命中生效，大小写不敏感，支持 path:"带空格目录" / file: / tag: / -取反 / OR / (分组)；无命中走回退调色板。
  */
 export function makeNodeColorFn(groups: ColorGroup[]): NodeColorFn {
 	const parsed: ParsedColorGroup[] = groups.map((g) => ({
-		terms: parseColorQuery(g.query),
+		expr: parseColorQuery(g.query),
 		color: new Color(g.color),
 	}));
 	return (node) => {
@@ -188,9 +271,8 @@ export function folderCoveredByGroups(folder: string, groups: readonly ColorGrou
 	if (!folder) return false;
 	const folderPrefix = `${folder.toLowerCase()}/`;
 	return groups.some((g) => {
-		const terms = parseColorQuery(g.query);
-		if (terms.length !== 1) return false;
-		const term = terms[0]!;
+		const term = singleTerm(parseColorQuery(g.query));
+		if (!term) return false;
 		if (term.negated || (term.kind !== 'path' && term.kind !== 'any')) return false;
 		return folderPrefix.includes(term.value);
 	});

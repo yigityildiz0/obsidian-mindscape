@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 import { Notice, Platform, debounce } from 'obsidian';
-import { Spherical, Vector3 } from 'three';
+import { Color, Spherical, Vector3 } from 'three';
 import type { BenchResult, GraphNode } from '../types';
 import type { GalaxySettings } from '../settings';
 import { DEFAULT_SETTINGS, toLayoutParams } from '../settings';
@@ -15,7 +15,14 @@ import { MainThreadForceLayout } from '../layout/MainThreadForceLayout';
 import { WorkerForceLayout } from '../layout/WorkerForceLayout';
 import { AggregateRenderer } from '../render/AggregateRenderer';
 import { makeNodeColorFn, makeTagColorFn, fallbackColorFn, assignFolderHues, folderCoveredByGroups, colorGroupsNeedTags, type NodeColorFn } from '../render/palette';
-import { DAYLIGHT, DEEP_SPACE } from '../render/presets';
+import { DAYLIGHT, DEEP_SPACE, inkTokens, paperTokens } from '../render/presets';
+import type { VisualTokens } from '../render/presets';
+import type { Surface } from '../settings';
+import { PulseLayer } from '../render/PulseLayer';
+import { NavCluster } from '../overlay/NavCluster';
+import { DRAG_THRESHOLD_PX } from '../constants';
+import type { AgentPulseApi } from '../integrations/agentPulse';
+import { asPulseEvent, readPulseStyle } from '../integrations/agentPulse';
 import { CameraDirector } from '../interactions/CameraDirector';
 import { TourDirector } from '../tour/TourDirector';
 import { ControlPanel } from '../overlay/ControlPanel';
@@ -87,6 +94,12 @@ export class GraphController {
 	private disposed = false;
 	/** WebGL 上下文丢失时由视图重建（GalaxyView 注入） */
 	onContextLost: (() => void) | null = null;
+	/** Public API events (select / hover), forwarded to the plugin's api.on listeners. */
+	onNodeEvent: ((type: 'select' | 'hover', path: string | null) => void) | null = null;
+	private pulses: PulseLayer | null = null;
+	private nav: NavCluster | null = null;
+	private indexById: Map<string, number> | null = null;
+	private hovered = -1;
 
 	constructor(
 		private app: App,
@@ -142,9 +155,21 @@ export class GraphController {
 			onFlyToSelected: () => this.flyToSelected(),
 			onResetView: () => this.recenter(),
 		});
-		// 盘类默认取景仰角（银河重做默认俯视看盘）
-		const galaxyElev = STYLE_PRESETS.find((p) => p.id === 'galaxy')?.frameElevDeg;
-		if (galaxyElev !== undefined) this.director.setFramingElev(galaxyElev);
+		// 盘类默认取景仰角（银河重做默认俯视看盘）；Mindscape：按当前激活预设取景
+		const activePreset = [...STYLE_PRESETS, ...this.settings.customPresets].find((p) => p.id === this.settings.activePreset);
+		const activeElev = activePreset?.frameElevDeg ?? STYLE_PRESETS.find((p) => p.id === 'galaxy')?.frameElevDeg;
+		if (activeElev !== undefined) this.director.setFramingElev(activeElev, activePreset?.frameSide);
+
+		this.pulses = new PulseLayer({
+			addObject: (o) => renderer.addObject(o),
+			removeObject: (o) => renderer.removeObject(o),
+			nodePosition: (i, out) => renderer.nodePosition(i, out),
+			nodeRadius: (i) => renderer.nodeRadius(i),
+			linkCurvature: () => renderer.linkCurvatureAmount,
+			pixelScale: () => renderer.pointPixelScale,
+		});
+		this.bindReducedMotion();
+		this.buildNav();
 
 		this.overlay = new OverlayManager(this.contentEl, this.app, renderer, {
 			openNote: (id) => void this.app.workspace.openLinkText(id, '', true),
@@ -189,11 +214,10 @@ export class GraphController {
 		if (this.settings.colorGroups.length === 0) void this.importColors(false);
 
 		// 开场：暖启动走「拉出式」开场镜头；冷启动直接看星系成形（本身就是剧场）
+		const f0 = this.computeFraming();
+		this.director.setDistanceLimits(f0.radius);
 		if (warm) this.playEstablishing();
-		else {
-			const f = this.computeFraming();
-			this.director.setInitialFraming(f.center, f.radius);
-		}
+		else this.director.setInitialFraming(f0.center, f0.radius);
 
 		const loop = (now: number, previousNow: number | null) => {
 			if (this.disposed) return;
@@ -217,6 +241,7 @@ export class GraphController {
 					}
 				}
 				this.stepShot(animationDeltaS);
+				this.pulses?.update(animationDeltaS); // returns immediately while no pulse is alive
 				this.renderer?.render(deltaS, animationDeltaS);
 				if (this.restartLayoutAfterReveal && !this.renderer?.revealing) {
 					this.restartLayoutAfterReveal = false;
@@ -241,7 +266,7 @@ export class GraphController {
 		const onLost = (e: Event) => {
 			e.preventDefault();
 			const mask = this.contentEl.createDiv({ cls: 'gx-mask' });
-			const btn = mask.createEl('button', { cls: 'gx-mask-btn', text: '渲染上下文丢失，点击重建' });
+			const btn = mask.createEl('button', { cls: 'gx-mask-btn', text: t('mask.contextLost') });
 			btn.addEventListener('click', () => this.onContextLost?.());
 		};
 		canvas.addEventListener('webglcontextlost', onLost);
@@ -277,6 +302,8 @@ export class GraphController {
 		const settled = this.layout.isSettled();
 		if (settled && !this.wasSettled) {
 			this.renderer?.refreshClusterClouds(); // 集群云雾按沉降后的坐标重算
+			if (this.settings.physics.cortex > 0) this.renderer?.recolor(); // midline fade follows settled hemispheres
+			this.director?.setDistanceLimits(this.computeFraming().radius);
 			// 沉降时刻：写暖启动缓存（坐标取整 1 位小数，控制 data.json 体积）
 			const cache: Record<string, [number, number, number]> = {};
 			const pos = this.store.positions;
@@ -298,7 +325,7 @@ export class GraphController {
 		const director = this.director;
 		if (!renderer || !director) return;
 		this.maskEl = this.contentEl.createDiv({ cls: 'gx-mask' });
-		this.maskEl.createDiv({ cls: 'gx-mask-text', text: '构建星图…' });
+		this.maskEl.createDiv({ cls: 'gx-mask-text', text: t('mask.building') });
 		// 等几帧让首批渲染就绪，再揭幕拉出
 		window.setTimeout(() => {
 			if (!this.maskEl) return;
@@ -376,6 +403,8 @@ export class GraphController {
 
 	private onDataChanged(): void {
 		this.topTagList = topTags(this.store.data, 12, this.settings.tagLens);
+		this.indexById = null;
+		this.pulses?.clear(); // node indices are about to change
 		if (!this.renderer) return;
 		this.restartLayoutAfterReveal = false;
 		this.tour?.abort(); // 索引即将重排，中止巡游以免飞错节点
@@ -484,6 +513,7 @@ export class GraphController {
 		this.renderer?.setLinkOpacity(s.look.linkOpacity);
 		this.renderer?.setLinkCurve(s.look.linkCurve);
 		this.renderer?.setSizeMode(s.look.sizeBy);
+		this.renderer?.setMidlineFade(s.physics.cortex > 0);
 		this.renderer?.setStarfieldEnabled(s.showStarfield);
 		this.overlay?.setAdaptiveLabels(s.adaptiveLabels);
 		this.syncNebulaTint();
@@ -492,6 +522,10 @@ export class GraphController {
 		if (this.director) {
 			this.director.cruiseEnabled = s.cruise;
 			this.director.cruiseSpeed = s.cruiseSpeed;
+			if (this.director.controlScheme !== s.controlScheme) {
+				this.director.setControlScheme(s.controlScheme);
+				this.nav?.refresh();
+			}
 		}
 	}
 
@@ -511,12 +545,14 @@ export class GraphController {
 		Object.assign(this.settings.space, p.space);
 		this.settings.showStarfield = p.starfield;
 		this.settings.activePreset = p.id;
+		this.settings.surface = p.surface ?? 'space';
 		this.applySettings(); // 含 setStarfieldEnabled
+		this.applyPreset(); // surface tokens (paper / ink / space)
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
 		if (theme) this.applyColorTheme(theme); // 套用并持久化配色
 		this.layout.updateParams(toLayoutParams(this.settings.physics));
 		this.wasSettled = false;
-		if (p.frameElevDeg !== undefined) this.director?.setFramingElev(p.frameElevDeg);
+		if (p.frameElevDeg !== undefined) this.director?.setFramingElev(p.frameElevDeg, p.frameSide);
 		this.saveSoon();
 	}
 
@@ -532,9 +568,11 @@ export class GraphController {
 		r.setSizeMode(p.look.sizeBy);
 		r.setStarfieldEnabled(p.starfield);
 		r.setSpace(p.space); // 星云染色沿用已烘焙纹理（悬停不重烘焙，点击提交才换色）
+		if ((p.surface ?? 'space') !== this.settings.surface) this.applyPreset(p.surface ?? 'space');
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
 		if (theme && this.settings.colorGroups.length > 0) {
-			const temp = this.settings.colorGroups.map((g, i) => ({ ...g, color: theme.colors[i % theme.colors.length] ?? g.color }));
+			const colors = this.themeColors(theme);
+			const temp = this.settings.colorGroups.map((g, i) => ({ ...g, color: colors[i % colors.length] ?? g.color }));
 			this.applyColorFn(makeNodeColorFn(temp));
 			r.recolor();
 		}
@@ -553,6 +591,7 @@ export class GraphController {
 		r.setSizeMode(s.look.sizeBy);
 		r.setStarfieldEnabled(s.showStarfield);
 		r.setSpace(s.space);
+		if (r.currentTokens !== this.tokensFor(s.surface)) this.applyPreset();
 		this.applyColorFn();
 		r.recolor();
 	}
@@ -570,6 +609,7 @@ export class GraphController {
 			starfield: this.settings.showStarfield,
 			space: { ...this.settings.space },
 			theme: this.settings.colorTheme,
+			surface: this.settings.surface,
 			bloom: { ...this.settings.bloom },
 			physics: { ...this.settings.physics },
 			look: { ...this.settings.look },
@@ -637,6 +677,7 @@ export class GraphController {
 	recenter(): void {
 		this.clearSelection();
 		const f = this.computeFraming();
+		this.director?.setDistanceLimits(f.radius);
 		this.director?.resetView(f.center, f.radius, () => this.director?.beginFocusOrbit(null));
 	}
 
@@ -673,7 +714,8 @@ export class GraphController {
 				.map(([folder]) => ({ query: `path:${folder}`, color: '#9aa4b2' }));
 			this.settings.colorGroups = groups;
 		}
-		groups.forEach((g, i) => (g.color = theme.colors[i % theme.colors.length] ?? g.color));
+		const colors = this.themeColors(theme);
+		groups.forEach((g, i) => (g.color = colors[i % colors.length] ?? g.color));
 		this.settings.colorTheme = theme.id;
 		this.applyColorFn(makeNodeColorFn(groups));
 		this.renderer?.recolor();
@@ -711,19 +753,57 @@ export class GraphController {
 		this.saveSoon();
 	}
 
-	/** preset + app 主题 → tokens（adaptive 深色与深空共用场景） */
-	applyPreset(): void {
+	private tokenCache: { key: string; tokens: VisualTokens } | null = null;
+
+	/**
+	 * Tokens for a surface: 'space' = upstream visual mode (deep space / match theme);
+	 * 'paper' and 'ink' read the Obsidian theme's CSS variables so they follow light/dark themes.
+	 */
+	private tokensFor(surface: Surface): VisualTokens {
+		const body = this.contentEl.ownerDocument.body; // 用视图自己窗口的主题（支持弹出窗口）
+		if (surface === 'space') {
+			const isDark = body.hasClass('theme-dark');
+			return this.settings.preset === 'deep-space' || isDark ? DEEP_SPACE : DAYLIGHT;
+		}
+		const css = this.viewStyle();
+		const bg = css.getPropertyValue('--background-primary');
+		const text = css.getPropertyValue('--text-normal');
+		const key = `${surface}|${bg}|${text}`;
+		if (this.tokenCache?.key !== key) this.tokenCache = { key, tokens: surface === 'paper' ? paperTokens(bg, text) : inkTokens(bg, text) };
+		return this.tokenCache.tokens;
+	}
+
+	/** Computed style of the view in its own window (popout-safe). */
+	private viewStyle(): CSSStyleDeclaration {
+		return (this.contentEl.ownerDocument.defaultView ?? window).getComputedStyle(this.contentEl);
+	}
+
+	/** Theme palette; 'mono' is rebuilt from the theme's --text-normal so ink follows light/dark. */
+	private themeColors(theme: ColorTheme): string[] {
+		if (theme.id !== 'mono') return theme.colors;
+		const css = this.viewStyle();
+		const base = new Color(css.getPropertyValue('--text-normal').trim() || '#bbbbbb');
+		const bg = new Color(css.getPropertyValue('--background-primary').trim() || '#1e1e1e');
+		return [0, 0.18, 0.32, 0.1, 0.25, 0.4, 0.05, 0.22, 0.36].map((k) => `#${base.clone().lerp(bg, k).getHexString()}`);
+	}
+
+	/** preset + surface + app 主题 → tokens（adaptive 深色与深空共用场景） */
+	applyPreset(surface: Surface = this.settings.surface): void {
 		if (!this.renderer) return;
-		const isDark = this.contentEl.ownerDocument.body.hasClass('theme-dark'); // 用视图自己窗口的主题（支持弹出窗口）
-		const tokens = this.settings.preset === 'deep-space' || isDark ? DEEP_SPACE : DAYLIGHT;
+		const tokens = this.tokensFor(surface);
 		this.renderer.applyTokens(tokens, this.settings.bloom.strength);
-		this.panel?.setPanelTheme(tokens.id === 'daylight' ? 'gx-theme-light' : 'gx-theme-dark');
-		this.contentEl.toggleClass('gx-daylight', tokens.id === 'daylight');
+		this.panel?.setPanelTheme(tokens.lightMode ? 'gx-theme-light' : 'gx-theme-dark');
+		this.contentEl.toggleClass('gx-daylight', tokens.lightMode);
+		this.pulses?.setLightMode(tokens.lightMode);
 	}
 
 	/** workspace css-change（由视图转发） */
 	onCssChange(): void {
-		if (this.settings.preset === 'adaptive') this.applyPreset();
+		if (this.settings.preset === 'adaptive' || this.settings.surface !== 'space') this.applyPreset();
+		if (this.settings.colorTheme === 'mono') {
+			const mono = COLOR_THEMES.find((th) => th.id === 'mono');
+			if (mono) this.applyColorTheme(mono);
+		}
 	}
 
 	private async importColors(notify: boolean): Promise<void> {
@@ -753,7 +833,9 @@ export class GraphController {
 		const renderer = this.renderer;
 		const director = this.director;
 		if (!renderer || !director) return;
+		const changed = this.selected !== index;
 		this.selected = index;
+		if (changed) this.onNodeEvent?.('select', this.store.data.nodes[index]?.id ?? null);
 		// CSR 邻域 BFS 到设定深度（取代旧 O(全边) 扫描）
 		const { depthOf, linkTier1, linkTier2 } = neighborhood(this.store.adjacency, index, this.settings.selectionDepth);
 		// 一度环：标签与环绕方向只用一度（二度会冲淡质心）
@@ -777,7 +859,10 @@ export class GraphController {
 				count++;
 			}
 			const densityDir = count > 0 ? density.divideScalar(count).sub(pos) : null;
-			director.flyTo(pos, renderer.nodeRadius(index), () => director.beginFocusOrbit(densityDir));
+			// Auto-orbit after a click only when the user opted in (focusOrbit); idle cruise still resumes on its own.
+			director.flyTo(pos, renderer.nodeRadius(index), () => {
+				if (this.settings.focusOrbit) director.beginFocusOrbit(densityDir, true);
+			});
 		}
 	}
 
@@ -789,6 +874,7 @@ export class GraphController {
 	}
 
 	clearSelection(): void {
+		if (this.selected >= 0) this.onNodeEvent?.('select', null);
 		this.selected = -1;
 		this.overlay?.setSelection(-1, new Set());
 		this.applyTagLens();
@@ -887,15 +973,19 @@ export class GraphController {
 	// ---------- 拾取 ----------
 
 	private bindPicking(dom: HTMLElement): void {
+		// Travel is tracked over the whole gesture with the shared threshold: a modifier-drag that
+		// returns near its start point is still a drag and must not select (upstream Shift-click leak).
 		let downX = 0;
 		let downY = 0;
+		let moved = false;
 		const onDown = (e: PointerEvent) => {
 			downX = e.clientX;
 			downY = e.clientY;
+			moved = false;
 		};
 		const onUp = (e: PointerEvent) => {
-			if (e.button !== 0 || e.ctrlKey || e.metaKey) return; // 平移手势不选中
-			if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
+			if (e.button !== 0 || moved) return;
+			if (Math.hypot(e.clientX - downX, e.clientY - downY) > DRAG_THRESHOLD_PX) return;
 			const rect = dom.getBoundingClientRect();
 			const i = this.renderer?.pickNearest(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, 14) ?? -1;
 			if (i >= 0) this.selectNode(i, true);
@@ -903,8 +993,9 @@ export class GraphController {
 		};
 		let hoverPending = false;
 		const onMove = (e: PointerEvent) => {
+			if (e.buttons !== 0 && Math.hypot(e.clientX - downX, e.clientY - downY) > DRAG_THRESHOLD_PX) moved = true;
 			const throttle = this.tier.hoverThrottleMs;
-			if (throttle === null || hoverPending) return; // 移动档：仅 tap，无 hover
+			if (throttle === null || hoverPending || e.buttons !== 0) return; // 移动档：仅 tap，无 hover；拖动中不拾取
 			hoverPending = true;
 			window.setTimeout(() => {
 				hoverPending = false;
@@ -912,9 +1003,13 @@ export class GraphController {
 				if (!renderer) return;
 				const rect = dom.getBoundingClientRect();
 				const i = renderer.pickNearest(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, 10);
-				this.overlay?.setHover(i);
-				dom.style.cursor = i >= 0 ? 'pointer' : 'default';
+				this.setHovered(i);
+				dom.toggleClass('is-node-hover', i >= 0);
 			}, throttle);
+		};
+		const onLeave = () => {
+			this.setHovered(-1);
+			dom.removeClass('is-node-hover');
 		};
 		const onKey = (e: KeyboardEvent) => {
 			if (e.key === 'Escape') {
@@ -931,15 +1026,89 @@ export class GraphController {
 		dom.addEventListener('pointerdown', onDown);
 		dom.addEventListener('pointerup', onUp);
 		dom.addEventListener('pointermove', onMove);
+		dom.addEventListener('pointerleave', onLeave);
 		dom.addEventListener('keydown', onKey);
 		dom.addEventListener('dblclick', onDblClick);
 		this.disposeFns.push(() => {
 			dom.removeEventListener('pointerdown', onDown);
 			dom.removeEventListener('pointerup', onUp);
 			dom.removeEventListener('pointermove', onMove);
+			dom.removeEventListener('pointerleave', onLeave);
 			dom.removeEventListener('keydown', onKey);
 			dom.removeEventListener('dblclick', onDblClick);
 		});
+	}
+
+	private setHovered(i: number): void {
+		this.overlay?.setHover(i);
+		if (i === this.hovered) return;
+		this.hovered = i;
+		this.onNodeEvent?.('hover', i >= 0 ? (this.store.data.nodes[i]?.id ?? null) : null);
+	}
+
+	// ---------- Mindscape: navigation cluster, public API, Agent Pulse ----------
+
+	private buildNav(): void {
+		this.nav?.dispose();
+		this.nav = new NavCluster(
+			this.contentEl,
+			() => this.settings.controlScheme,
+			{
+				onZoomIn: () => this.director?.zoomStep(1),
+				onZoomOut: () => this.director?.zoomStep(-1),
+				onHome: () => this.recenter(),
+				onHintSeen: () => {
+					if (this.settings.hintsSeen) return;
+					this.settings.hintsSeen = true;
+					this.saveSoon();
+				},
+			},
+			!this.settings.hintsSeen,
+		);
+	}
+
+	private bindReducedMotion(): void {
+		const win = this.contentEl.ownerDocument.defaultView ?? window;
+		const q = win.matchMedia('(prefers-reduced-motion: reduce)');
+		const apply = () => this.pulses?.setReducedMotion(q.matches);
+		apply();
+		q.addEventListener('change', apply);
+		this.disposeFns.push(() => q.removeEventListener('change', apply));
+	}
+
+	/** Node index for a vault path (lazy map, rebuilt after data changes). */
+	indexOfPath(path: string): number {
+		if (!this.indexById) {
+			const map = new Map<string, number>();
+			this.store.data.nodes.forEach((n, i) => map.set(n.id, i));
+			this.indexById = map;
+		}
+		return this.indexById.get(path) ?? -1;
+	}
+
+	/** Screen position (px, relative to the view canvas) of a note's node; null if not in the graph. */
+	projectPath(path: string): { x: number; y: number; behind: boolean } | null {
+		const i = this.indexOfPath(path);
+		if (i < 0 || !this.renderer) return null;
+		const canvas = this.renderer.renderer.domElement;
+		return this.renderer.projectNode(i, canvas.clientWidth, canvas.clientHeight);
+	}
+
+	/** World position of a note's node; null if not in the graph. */
+	positionOfPath(path: string): { x: number; y: number; z: number } | null {
+		const i = this.indexOfPath(path);
+		if (i < 0 || !this.renderer) return null;
+		const v = this.renderer.nodePosition(i, new Vector3());
+		return { x: v.x, y: v.y, z: v.z };
+	}
+
+	/** One Agent Pulse event (workspace event payload); draws native effects for mapped nodes. */
+	onAgentPulse(raw: unknown, api: AgentPulseApi | null): void {
+		const ev = asPulseEvent(raw);
+		if (!ev?.path || !this.pulses || this.paused) return; // hidden view: do not queue stale effects
+		const node = this.indexOfPath(ev.path);
+		if (node < 0) return;
+		this.pulses.push({ node, lane: ev.lane, color: ev.color, linkedToPrev: ev.linkedToPrev, style: readPulseStyle(api) });
 	}
 
 	// ---------- 可见性暂停 ----------
@@ -976,7 +1145,7 @@ export class GraphController {
 	// ---------- 控制面板 ----------
 
 	private buildPanel(): void {
-		this.panel = new ControlPanel(this.contentEl, this.settings, {
+		const panel = (this.panel = new ControlPanel(this.contentEl, this.settings, {
 			onBloom: () => {
 				this.renderer?.setBloomParams(this.settings.bloom);
 				this.saveSoon();
@@ -1092,6 +1261,7 @@ export class GraphController {
 			},
 			onReset: () => {
 				// 全部重置 = 回到默认「银河」预设（一整套外观复位）
+				this.settings.focusOrbit = DEFAULT_SETTINGS.focusOrbit;
 				const galaxy = STYLE_PRESETS.find((p) => p.id === 'galaxy');
 				this.settings.cruise = DEFAULT_SETTINGS.cruise;
 				this.settings.cruiseSpeed = DEFAULT_SETTINGS.cruiseSpeed;
@@ -1102,7 +1272,9 @@ export class GraphController {
 				}
 			},
 			runScenario: (s) => void this.runScenario(s),
-		});
+		}));
+		// a rebuilt panel (language change) must keep the light/dark class of the current tokens
+		if (this.renderer) panel.setPanelTheme(this.renderer.currentTokens.lightMode ? 'gx-theme-light' : 'gx-theme-dark');
 	}
 
 	/** 只复位标签可视化，不碰预设、文件夹配色、过滤或导航。 */
@@ -1125,6 +1297,7 @@ export class GraphController {
 		this.panel?.dispose();
 		this.panel = null;
 		this.buildPanel();
+		if (this.nav) this.buildNav(); // labels follow the language
 	}
 
 	/** 面板顶栏语言切换（自动 + 六语） */
@@ -1134,6 +1307,12 @@ export class GraphController {
 		this.saveSoon();
 		this.rebuildPanel();
 		if (this.selected >= 0) this.selectNode(this.selected, false); // 卡片按新语言重建
+	}
+
+	/** Push the current physics to the layout and reheat (after a settings import). */
+	refreshLayoutParams(): void {
+		this.layout.updateParams(toLayoutParams(this.settings.physics));
+		this.wasSettled = false;
 	}
 
 	/** 设置页改动耐久偏好后，把它们重新应用到本视图 */
@@ -1284,6 +1463,12 @@ export class GraphController {
 		this.restartLayoutAfterReveal = false;
 		this.overlay?.dispose();
 		this.overlay = null;
+		this.pulses?.dispose();
+		this.pulses = null;
+		this.nav?.dispose();
+		this.nav = null;
+		this.indexById = null;
+		this.onNodeEvent = null;
 		this.director?.dispose();
 		this.director = null;
 		this.layout.dispose();

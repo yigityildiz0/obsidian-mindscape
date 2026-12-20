@@ -1,5 +1,5 @@
-import { Notice, Plugin } from 'obsidian';
-import { VIEW_TYPE_GALAXY } from './constants';
+import { Notice, Plugin, normalizePath } from 'obsidian';
+import { VIEW_TYPE_MINDSCAPE } from './constants';
 import type { GalaxySettings } from './settings';
 import { DEFAULT_SETTINGS, mergeSettings } from './settings';
 import { resolveLang, setLang, t } from './i18n';
@@ -7,16 +7,121 @@ import { GalaxySettingTab } from './settings/SettingsTab';
 import { GalaxyView } from './view/GalaxyView';
 import { heapUsed, sleep, writeBenchResult } from './bench/bench';
 
-export default class GalaxyViewPlugin extends Plugin {
+export type MindscapeEventType = 'select' | 'hover';
+export type MindscapeListener = (path: string | null) => void;
+
+/** Public API for other plugins: `app.plugins.plugins['mindscape'].api`. */
+export interface MindscapeApi {
+	version: 1;
+	/** Screen position (px, relative to the view canvas) of a note's node, or null. */
+	projectNode(path: string): { x: number; y: number; behind: boolean } | null;
+	/** World position of a note's node, or null. */
+	nodePosition(path: string): { x: number; y: number; z: number } | null;
+	/** Listen to selection / hover changes (path or null); returns an unsubscribe function. */
+	on(type: MindscapeEventType, cb: MindscapeListener): () => void;
+}
+
+/** Mindscape: a fork of Galaxy View by Rick (MIT). */
+export default class MindscapePlugin extends Plugin {
 	settings: GalaxySettings = DEFAULT_SETTINGS;
+	private listeners: Record<MindscapeEventType, Set<MindscapeListener>> = { select: new Set(), hover: new Set() };
+
+	readonly api: MindscapeApi = {
+		version: 1,
+		projectNode: (path) => this.firstController()?.projectPath(path) ?? null,
+		nodePosition: (path) => this.firstController()?.positionOfPath(path) ?? null,
+		on: (type, cb) => {
+			const set = this.listeners[type];
+			if (!set) return () => undefined;
+			set.add(cb);
+			return () => {
+				set.delete(cb);
+			};
+		},
+	};
+
+	/** Called by views; one bad listener must not break the others. */
+	emitNodeEvent(type: MindscapeEventType, path: string | null): void {
+		for (const cb of this.listeners[type]) {
+			try {
+				cb(path);
+			} catch (err) {
+				console.error('Mindscape: api listener failed', err);
+			}
+		}
+	}
+
+	private firstController(): import('./view/GraphController').GraphController | null {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_MINDSCAPE)) {
+			if (leaf.view instanceof GalaxyView && leaf.view.controller) return leaf.view.controller;
+		}
+		return null;
+	}
+
+	/** Path of the Galaxy View plugin's settings (keys are compatible). */
+	get galaxyDataPath(): string {
+		return normalizePath(`${this.app.vault.configDir}/plugins/galaxy-view/data.json`);
+	}
+
+	async hasGalaxyData(): Promise<boolean> {
+		try {
+			return await this.app.vault.adapter.exists(this.galaxyDataPath);
+		} catch {
+			return false;
+		}
+	}
+
+	/** Read Galaxy View's data.json and merge it into our settings. The old file is never touched. */
+	async importGalaxySettings(): Promise<boolean> {
+		try {
+			const raw = await this.app.vault.adapter.read(this.galaxyDataPath);
+			const merged = mergeSettings(JSON.parse(raw) as unknown);
+			merged.galaxyImportOffered = true;
+			Object.assign(this.settings, merged);
+			setLang(resolveLang(this.settings.language));
+			await this.saveSettings();
+			for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_MINDSCAPE)) {
+				if (!(leaf.view instanceof GalaxyView)) continue;
+				leaf.view.controller?.syncFromSettings();
+				leaf.view.controller?.refreshLayoutParams();
+				leaf.view.controller?.rebuildPanel();
+			}
+			new Notice(t('notice.import.done'));
+			return true;
+		} catch (err) {
+			console.error('Mindscape: Galaxy View settings import failed', err);
+			new Notice(t('notice.import.fail'));
+			return false;
+		}
+	}
+
+	/** First run with no saved data: offer a one-time import if Galaxy View settings exist. */
+	private async offerGalaxyImport(hadData: boolean): Promise<void> {
+		if (hadData || this.settings.galaxyImportOffered || !(await this.hasGalaxyData())) return;
+		this.settings.galaxyImportOffered = true;
+		await this.saveSettings();
+		const notice = new Notice(
+			createFragment((frag) => {
+				frag.createDiv({ text: t('notice.import.offer') });
+				const btn = frag.createEl('button', { cls: 'mod-cta ms-notice-btn', text: t('notice.import.cta') });
+				btn.addEventListener('click', () => {
+					notice.hide();
+					void this.importGalaxySettings();
+				});
+			}),
+			0,
+		);
+	}
 
 	async onload(): Promise<void> {
-		this.settings = mergeSettings(await this.loadData());
+		const saved: unknown = await this.loadData();
+		this.settings = mergeSettings(saved);
 		setLang(resolveLang(this.settings.language)); // 命令名/ribbon 需要在注册前定语言
-		this.registerView(VIEW_TYPE_GALAXY, (leaf) => new GalaxyView(leaf, this));
+		this.registerView(VIEW_TYPE_MINDSCAPE, (leaf) => new GalaxyView(leaf, this));
 		this.addSettingTab(new GalaxySettingTab(this.app, this));
+		this.app.workspace.onLayoutReady(() => void this.offerGalaxyImport(saved !== null && saved !== undefined));
 
-		this.addRibbonIcon('orbit', t('cmd.open'), () => {
+		this.addRibbonIcon('brain', t('cmd.open'), () => {
 			void this.activateView();
 		});
 
@@ -63,10 +168,10 @@ export default class GalaxyViewPlugin extends Plugin {
 
 	async activateView(): Promise<GalaxyView | null> {
 		const { workspace } = this.app;
-		let leaf = workspace.getLeavesOfType(VIEW_TYPE_GALAXY)[0] ?? null;
+		let leaf = workspace.getLeavesOfType(VIEW_TYPE_MINDSCAPE)[0] ?? null;
 		if (!leaf) {
 			leaf = workspace.getLeaf(true);
-			await leaf.setViewState({ type: VIEW_TYPE_GALAXY, active: true });
+			await leaf.setViewState({ type: VIEW_TYPE_MINDSCAPE, active: true });
 		}
 		if (leaf.isDeferred) await leaf.loadIfDeferred();
 		await workspace.revealLeaf(leaf);
@@ -94,7 +199,7 @@ export default class GalaxyViewPlugin extends Plugin {
 
 	/** S4：开关视图×10，看堆增量与 WebGL 上下文告警（后者看控制台） */
 	private async runLeakCanary(): Promise<void> {
-		this.app.workspace.detachLeavesOfType(VIEW_TYPE_GALAXY);
+		this.app.workspace.detachLeavesOfType(VIEW_TYPE_MINDSCAPE);
 		await sleep(500);
 		const before = heapUsed();
 		let counts = { nodes: 0, links: 0 };
@@ -103,7 +208,7 @@ export default class GalaxyViewPlugin extends Plugin {
 			const view = await this.activateView();
 			await sleep(2000);
 			if (view) counts = view.counts;
-			this.app.workspace.detachLeavesOfType(VIEW_TYPE_GALAXY);
+			this.app.workspace.detachLeavesOfType(VIEW_TYPE_MINDSCAPE);
 			await sleep(400);
 			new Notice(`S4：${i + 1}/${cycles}`);
 		}

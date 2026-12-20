@@ -2,11 +2,12 @@
 // 为不触碰任何「弃用调用」：内部重绘走私有 render()（而非再调 display()），销毁按钮用 mod-warning 类（而非 setWarning()）。
 import { Notice, PluginSettingTab, Setting } from 'obsidian';
 import type { App } from 'obsidian';
-import type GalaxyViewPlugin from '../main';
-import { VIEW_TYPE_GALAXY } from '../constants';
+import type MindscapePlugin from '../main';
+import { VIEW_TYPE_MINDSCAPE } from '../constants';
 import { GalaxyView } from '../view/GalaxyView';
 import { mergeSettings } from '../settings';
 import { resolveLang, setLang, t, LANGS } from '../i18n';
+import { isControlScheme } from '../interactions/controlScheme';
 import type { LangPref } from '../i18n';
 
 /**
@@ -16,20 +17,44 @@ import type { LangPref } from '../i18n';
 export class GalaxySettingTab extends PluginSettingTab {
 	constructor(
 		app: App,
-		private plugin: GalaxyViewPlugin,
+		private plugin: MindscapePlugin,
 	) {
 		super(app, plugin);
 	}
 
 	/** 把改动推给所有已打开的星系视图 */
 	private eachView(fn: (v: GalaxyView) => void): void {
-		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_GALAXY)) {
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_MINDSCAPE)) {
 			if (leaf.view instanceof GalaxyView) fn(leaf.view);
 		}
 	}
 
+	/** Galaxy View data.json presence, checked once per open of the tab (async). */
+	private galaxyData: boolean | null = null;
+
 	display(): void {
+		this.galaxyData = null;
 		this.render();
+		void this.plugin.hasGalaxyData().then((has) => {
+			this.galaxyData = has;
+			if (has) this.render();
+		});
+	}
+
+	/** A "Related projects" row: name + description, with a link button. */
+	private linkRow(container: HTMLElement, name: string, desc: string, href: string): void {
+		new Setting(container)
+			.setName(name)
+			.setDesc(desc)
+			.addExtraButton((b) => {
+				b.setIcon('external-link').setTooltip(t('set.related.open'));
+				b.extraSettingsEl.setAttribute('aria-label', `${t('set.related.open')}: ${name}`);
+				b.onClick(() => window.open(href, '_blank'));
+			})
+			.then((row) => {
+				row.nameEl.empty();
+				row.nameEl.createEl('a', { text: name, href, cls: 'ms-related-link' });
+			});
 	}
 
 	private render(): void {
@@ -42,9 +67,9 @@ export class GalaxySettingTab extends PluginSettingTab {
 			.setDesc(t('set.language.desc'))
 			.addDropdown((d) => {
 				d.addOption('auto', t('set.language.auto'));
-				for (const l of LANGS) d.addOption(l.code, l.name); // en/zh/de/it/es/pt（endonym）
+				for (const l of LANGS) d.addOption(l.code, l.name); // all 12 UI languages (endonyms)
 				d.setValue(s.language).onChange(async (v) => {
-					s.language = (['auto', 'en', 'zh', 'de', 'it', 'es', 'pt'] as const).includes(v as 'auto') ? (v as LangPref) : 'auto';
+					s.language = v === 'auto' || LANGS.some((l) => l.code === v) ? (v as LangPref) : 'auto';
 					setLang(resolveLang(s.language));
 					await this.plugin.saveSettings();
 					this.eachView((view) => view.controller?.rebuildPanel());
@@ -156,5 +181,60 @@ export class GalaxySettingTab extends PluginSettingTab {
 					this.render();
 				});
 			});
+
+		new Setting(containerEl).setName(t('set.heading.controls')).setHeading();
+
+		new Setting(containerEl)
+			.setName(t('set.controlScheme'))
+			.setDesc(t('set.controlScheme.desc'))
+			.addDropdown((d) =>
+				d
+					.addOption('graph', t('set.controlScheme.graph'))
+					.addOption('orbit', t('set.controlScheme.orbit'))
+					.setValue(s.controlScheme)
+					.onChange(async (v) => {
+						s.controlScheme = isControlScheme(v) ? v : 'graph';
+						await this.plugin.saveSettings();
+						this.eachView((view) => view.controller?.syncFromSettings());
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName(t('set.focusOrbit'))
+			.setDesc(t('set.focusOrbit.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.focusOrbit).onChange(async (v) => {
+					s.focusOrbit = v;
+					await this.plugin.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName(t('set.cruise'))
+			.setDesc(t('set.cruise.desc'))
+			.addToggle((tg) =>
+				tg.setValue(s.cruise).onChange(async (v) => {
+					s.cruise = v;
+					await this.plugin.saveSettings();
+					this.eachView((view) => view.controller?.syncFromSettings());
+				}),
+			);
+
+		if (this.galaxyData) {
+			new Setting(containerEl).setName(t('set.heading.import')).setHeading();
+			new Setting(containerEl)
+				.setName(t('set.import'))
+				.setDesc(t('set.import.desc'))
+				.addButton((b) =>
+					b.setButtonText(t('set.import.cta')).onClick(async () => {
+						if (await this.plugin.importGalaxySettings()) this.render();
+					}),
+				);
+		}
+
+		new Setting(containerEl).setName(t('set.related')).setHeading();
+		this.linkRow(containerEl, t('set.related.agentPulse'), t('set.related.agentPulse.desc'), 'https://github.com/yigityildiz0/obsidian-agent-pulse');
+		this.linkRow(containerEl, t('set.related.orkestra'), t('set.related.orkestra.desc'), 'https://github.com/yigityildiz0/orkestra');
+		this.linkRow(containerEl, t('set.related.based'), t('set.related.based.desc'), 'https://github.com/Longwind1984/galaxy-view');
 	}
 }

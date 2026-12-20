@@ -1,4 +1,6 @@
 import { boundedTagHubLimit } from './data/tagLens';
+import type { ControlScheme } from './interactions/controlScheme';
+import { isControlScheme } from './interactions/controlScheme';
 
 export interface BloomSettings {
 	strength: number;
@@ -14,6 +16,8 @@ export interface PhysicsSettings {
 	flatten: number; // 0=球体，>0=Y 轴压扁 → 银河盘
 	coreGravity: number; // 径向核心引力：致密亮核（度数加权）；可为负=向外爆发（超新星）
 	spiral: number; // 切向旋臂力：0=无臂
+	/** Brain-shaped layout: pull onto two ellipsoid hemispheres (0 = off). */
+	cortex: number;
 }
 
 export type SizeBy = 'degree' | 'fileSize' | 'uniform';
@@ -35,6 +39,10 @@ export interface SpaceSettings {
 
 export type VisualPreset = 'deep-space' | 'adaptive';
 
+/** Backdrop surface chosen by the active style preset: space tokens, light paper, or theme-following ink. */
+export type Surface = 'space' | 'paper' | 'ink';
+export const SURFACES: readonly Surface[] = ['space', 'paper', 'ink'];
+
 export interface TourSettings {
 	speed: number; // 漫游/连接两篇的飞行速度倍率
 }
@@ -46,6 +54,14 @@ export interface GalaxySettings {
 	space: SpaceSettings;
 	cruise: boolean;
 	cruiseSpeed: number; // 巡航角速度倍率
+	/** Camera control scheme: core-graph-like ('graph') or upstream orbit-first ('orbit'). */
+	controlScheme: ControlScheme;
+	/** Auto-orbit around a node after clicking it. */
+	focusOrbit: boolean;
+	/** Backdrop surface set by the active style preset. */
+	surface: Surface;
+	/** The one-time "import Galaxy View settings" notice was shown. */
+	galaxyImportOffered: boolean;
 	showUnresolved: boolean;
 	showOrphans: boolean;
 	/** 标签探索总闸：读取笔记标签并显示 chips；默认不增加 hub 节点。 */
@@ -75,7 +91,7 @@ export interface GalaxySettings {
 	activePreset: string;
 	/** 用户保存的自定义预设（可排序/删除） */
 	customPresets: import('./render/stylePresets').StylePreset[];
-	/** 界面语言：auto=跟随 Obsidian（见 src/i18n）；en/zh/de/it/es/pt */
+	/** UI language: auto follows Obsidian (see src/i18n), or one of the 12 supported codes. */
 	language: import('./i18n').LangPref;
 	/** 面板各折叠分区的展开状态（稳定 sectionId → 是否展开） */
 	panelSections: Record<string, boolean>;
@@ -96,11 +112,16 @@ export interface GalaxySettings {
 // 默认 = 重做后的「银河」风格预设：致密亮核 + 扁平星盘 + 隐约旋臂（v0.2 银河布局重做）
 export const DEFAULT_SETTINGS: GalaxySettings = {
 	bloom: { strength: 0.35, radius: 0.35, threshold: 0.22 },
-	physics: { repel: 170, linkDistance: 55, linkStrength: 1.1, centerPull: 0.05, flatten: 0.55, coreGravity: 0.1, spiral: 0.02 },
+	physics: { repel: 170, linkDistance: 55, linkStrength: 1.1, centerPull: 0.05, flatten: 0.55, coreGravity: 0.1, spiral: 0.02, cortex: 0 },
 	look: { nodeSize: 1, linkOpacity: 0.14, linkCurve: 0.35, twinkle: 0.5, sizeBy: 'degree' },
 	space: { nebula: 0.35, fieldStars: 0.25, clusterClouds: 0.3 },
-	cruise: true,
+	// Idle cruise is off for new installs; mergeSettings keeps a saved value (existing users keep theirs).
+	cruise: false,
 	cruiseSpeed: 1,
+	controlScheme: 'graph',
+	focusOrbit: false,
+	surface: 'space',
+	galaxyImportOffered: false,
 	showUnresolved: false,
 	showOrphans: true,
 	showTags: false,
@@ -154,6 +175,7 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			flatten: num(s.physics?.['flatten'], d.physics.flatten),
 			coreGravity: num(s.physics?.['coreGravity'], d.physics.coreGravity),
 			spiral: num(s.physics?.['spiral'], d.physics.spiral),
+			cortex: num(s.physics?.['cortex'], d.physics.cortex),
 		},
 		look: {
 			nodeSize: num(s.look?.['nodeSize'], d.look.nodeSize),
@@ -171,6 +193,20 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 		},
 		cruise: typeof sv.cruise === 'boolean' ? sv.cruise : d.cruise,
 		cruiseSpeed: num((sv as Record<string, unknown>)['cruiseSpeed'], d.cruiseSpeed),
+		controlScheme: isControlScheme((sv as Record<string, unknown>)['controlScheme'])
+			? ((sv as Record<string, unknown>)['controlScheme'] as ControlScheme)
+			: d.controlScheme,
+		focusOrbit:
+			typeof (sv as Record<string, unknown>)['focusOrbit'] === 'boolean'
+				? ((sv as Record<string, unknown>)['focusOrbit'] as boolean)
+				: d.focusOrbit,
+		surface: SURFACES.includes((sv as Record<string, unknown>)['surface'] as Surface)
+			? ((sv as Record<string, unknown>)['surface'] as Surface)
+			: d.surface,
+		galaxyImportOffered:
+			typeof (sv as Record<string, unknown>)['galaxyImportOffered'] === 'boolean'
+				? ((sv as Record<string, unknown>)['galaxyImportOffered'] as boolean)
+				: d.galaxyImportOffered,
 		showUnresolved: typeof sv.showUnresolved === 'boolean' ? sv.showUnresolved : d.showUnresolved,
 		showOrphans:
 			typeof (sv as Record<string, unknown>)['showOrphans'] === 'boolean'
@@ -231,6 +267,8 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 					// v0.4 前存的预设没有 linkCurve/space：按 0 补齐 = 保持存档当时的直线/无背景观感
 					.map((p) => ({
 						...p,
+						physics: { ...p.physics, cortex: num((p.physics as { cortex?: unknown }).cortex, 0) },
+						surface: SURFACES.includes((p as { surface?: unknown }).surface as Surface) ? p.surface : undefined,
 						look: { ...p.look, linkCurve: num((p.look as { linkCurve?: unknown }).linkCurve, 0) },
 						space: {
 							nebula: num((p.space as { nebula?: unknown } | undefined)?.nebula, 0),
@@ -239,7 +277,7 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 						},
 					}))
 			: [],
-		language: (['auto', 'en', 'zh', 'de', 'it', 'es', 'pt'] as const).includes(sv.language as 'auto')
+		language: (['auto', 'en', 'zh', 'de', 'it', 'es', 'pt', 'tr'] as const).includes(sv.language as 'auto')
 			? (sv.language as import('./i18n').LangPref)
 			: d.language,
 		panelSections:
@@ -283,6 +321,7 @@ export function toLayoutParams(p: PhysicsSettings): import('./types').LayoutPara
 		flatten: p.flatten,
 		coreGravity: p.coreGravity,
 		spiral: p.spiral,
+		cortex: p.cortex,
 		velocityDecay: 0.6,
 	};
 }

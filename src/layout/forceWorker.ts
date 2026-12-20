@@ -1,7 +1,7 @@
 import { forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d';
 import type { SimLink, SimNode, Simulation } from 'd3-force-3d';
 import type { LayoutParams } from '../types';
-import { forceRadialCore, forceSpiral } from './galaxyForces';
+import { cortexRadius, forceCortex, forceRadialCore, forceSpiral } from './galaxyForces';
 
 /**
  * 布局 Worker（M3）：d3-force-3d 完全离主线程。
@@ -21,6 +21,7 @@ interface InitMsg {
 	positions: ArrayBuffer;
 	links: ArrayBuffer; // Uint32Array [s0,t0,s1,t1,...]
 	degrees: ArrayBuffer; // Float32Array
+	groups: ArrayBuffer; // Int32Array (cortex lobes; -1 = ungrouped)
 	params: LayoutParams;
 	initialAlpha: number;
 	bufA: ArrayBuffer;
@@ -43,6 +44,7 @@ const ctx = self as unknown as WorkerCtx;
 let sim: Simulation<WNode> | null = null;
 let nodes: WNode[] = [];
 let degrees: Float32Array = new Float32Array(0);
+let groups: Int32Array = new Int32Array(0);
 let freeBuffers: ArrayBuffer[] = [];
 let settled = true;
 let tickCount = 0;
@@ -70,6 +72,7 @@ function applyParams(params: LayoutParams): void {
 	// 自定义力无干净 .strength() setter → 用新强度重建（O(n) initialize 一次）
 	sim.force('core', forceRadialCore(params.coreGravity, degrees));
 	sim.force('spiral', forceSpiral(params.spiral));
+	sim.force('cortex', forceCortex(params.cortex, groups, degrees, cortexRadius(nodes.length)));
 }
 
 function schedule(): void {
@@ -121,6 +124,7 @@ ctx.onmessage = (e: MessageEvent) => {
 			sim?.stop();
 			const pos = new Float32Array(msg.positions);
 			degrees = new Float32Array(msg.degrees);
+			groups = new Int32Array(msg.groups);
 			const linkIdx = new Uint32Array(msg.links);
 			nodes = [];
 			for (let i = 0; i < msg.count; i++) {
@@ -140,6 +144,7 @@ ctx.onmessage = (e: MessageEvent) => {
 				.force('z', forceZ<WNode>(0).strength(msg.params.centerPull))
 				.force('core', forceRadialCore(msg.params.coreGravity, degrees))
 				.force('spiral', forceSpiral(msg.params.spiral))
+				.force('cortex', forceCortex(msg.params.cortex, groups, degrees, cortexRadius(msg.count)))
 				.stop();
 			sim.alpha(msg.initialAlpha);
 			freeBuffers = [msg.bufA, msg.bufB];

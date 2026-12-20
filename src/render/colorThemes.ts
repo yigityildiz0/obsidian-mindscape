@@ -46,4 +46,29 @@ export const COLOR_THEMES: ColorTheme[] = [
 		// Spotify 绿 + 冰蓝 + 紫罗兰——高纬夜空
 		colors: ['#1db954', '#00d4ff', '#7f5fff', '#38f0c0', '#4fa8ff', '#9f7fff', '#22e6a8', '#66c2ff', '#b08fff'],
 	},
+	// —— Mindscape additions ——
+	{
+		id: 'cortex',
+		name: 'Cortex',
+		// Pink-violet neural tones, soft on near-black
+		colors: ['#f29ad8', '#b48cff', '#ff8fb1', '#8f7dff', '#e6a8ff', '#ff6fa8', '#c9a2ff', '#f7b8e4', '#9d8cf0'],
+	},
+	{
+		id: 'synapse',
+		name: 'Synapse',
+		// Electric cyan, violet and ice for small glowing nodes on black
+		colors: ['#5ee7ff', '#a78bfa', '#7cf5d0', '#60a5fa', '#f0abfc', '#38bdf8', '#c4b5fd', '#99f6e4', '#93c5fd'],
+	},
+	{
+		id: 'inkwell',
+		name: 'Inkwell',
+		// Fountain-pen inks that read on a light page
+		colors: ['#1f3a5f', '#7a1f2b', '#2f5d3a', '#5b3f8a', '#8a5a14', '#1f5f63', '#6b2f5f', '#3d3d3d', '#2b4f8a'],
+	},
+	{
+		id: 'mono',
+		name: 'Monochrome',
+		// Placeholder shades; GraphController rebuilds these from the theme's --text-normal at apply time
+		colors: ['#d4d4d4', '#bdbdbd', '#a6a6a6', '#cfcfcf', '#b3b3b3', '#999999', '#c4c4c4', '#adadad', '#8f8f8f'],
+	},
 ];

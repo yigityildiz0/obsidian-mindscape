@@ -31,7 +31,7 @@ export class Slider {
 		const root = parent.createDiv({ cls: 'gx-slider' });
 
 		const head = root.createDiv({ cls: 'gx-slider-head' });
-		head.createSpan({ cls: 'gx-slider-label', text: spec.label });
+		head.createSpan({ cls: 'gx-slider-label', text: spec.label, attr: { title: spec.label } });
 		this.valueEl = head.createSpan({ cls: 'gx-slider-value' });
 
 		this.trackEl = root.createDiv({

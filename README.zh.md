@@ -1,3 +1,7 @@
+> **Note:** This document describes the upstream **Galaxy View** plugin (by Rick, MIT), kept here for reference. **Mindscape** is a fork of it; for Mindscape, read [README.md](README.md).
+>
+> **说明：** 本文档描述的是上游插件 **Galaxy View**（作者 Rick，MIT），保留仅供参考。**Mindscape** 是它的分支，请阅读 [README.md](README.md)。
+
 # Galaxy View（星系视图）
 
 Obsidian 的电影感 3D 图谱插件——像 NASA [Eyes on Asteroids](https://eyes.nasa.gov/apps/asteroids/#/home) 一样飞行穿越你的笔记库。

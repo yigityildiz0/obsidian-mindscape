@@ -18,6 +18,7 @@ import {
 	Vector3,
 	WebGLRenderer,
 } from 'three';
+import type { Object3D } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -34,6 +35,9 @@ import { linkColor, fallbackColorFn } from './palette';
 import type { NodeColorFn } from './palette';
 import { buildFieldStars, buildStarfield, createStarDiscTexture, disposeStarfield, fieldStarSize, Twinkler } from './starfield';
 import { fillLinkPositions, fillRevealLinkAttributes, segsFor } from './linkCurves';
+
+/** Colour factor for links across the fissure when midline fade is on (Cortex). */
+const MIDLINE_LINK_DIM = 0.12;
 import { fitGraphPositions, GRAPH_FIT_RADIUS_FACTOR } from './graphTransform';
 import { ClusterClouds, NebulaDome } from './nebula';
 import type { VisualTokens } from './presets';
@@ -106,6 +110,7 @@ export class AggregateRenderer {
 	private data: GraphData = { nodes: [], links: [] };
 	/** 力学模拟的原始坐标（Worker 回写 / 暖启动缓存的单一真相，只读不改） */
 	private positions: Float32Array = new Float32Array(0);
+	private midlineFade = false;
 	/** CPU 拟合终点坐标；创世期间保持不变，浮层/拾取按需计算当前显示坐标 */
 	private renderPositions: Float32Array = new Float32Array(0);
 	/** GPU 节点目标坐标：正常态跟随 renderPositions；创世期间保持不可变终点 */
@@ -493,6 +498,13 @@ export class AggregateRenderer {
 		return this.reveal !== null;
 	}
 
+	/** Cortex: dim links that cross the longitudinal fissure (z = 0 in layout space) so the hemispheres read apart. */
+	setMidlineFade(on: boolean): void {
+		if (on === this.midlineFade) return;
+		this.midlineFade = on;
+		this.recolor();
+	}
+
 	/** 配色/视觉方向变化时重算颜色（不动坐标） */
 	recolor(): void {
 		if (!this.nodeGeometry || !this.linkGeometry) return;
@@ -524,7 +536,10 @@ export class AggregateRenderer {
 		for (let li = 0; li < this.data.links.length; li++) {
 			const l = this.data.links[li];
 			if (!l) continue;
-			const c = ink ?? linkColor(resolved[l.source] ?? fallback, resolved[l.target] ?? fallback);
+			let c = ink ?? linkColor(resolved[l.source] ?? fallback, resolved[l.target] ?? fallback);
+			if (this.midlineFade && (this.positions[l.source * 3 + 2] ?? 0) * (this.positions[l.target * 3 + 2] ?? 0) < 0) {
+				c = c.clone().multiplyScalar(MIDLINE_LINK_DIM);
+			}
 			for (let v = 0; v < vertsPerLink; v++) {
 				linkCol[(li * vertsPerLink + v) * 3] = c.r;
 				linkCol[(li * vertsPerLink + v) * 3 + 1] = c.g;
@@ -954,6 +969,26 @@ export class AggregateRenderer {
 
 	nodeRadius(i: number): number {
 		return this.sizes[i] ?? NODE_BASE_RADIUS;
+	}
+
+	// ---------- Overlay layers (Mindscape pulse effects) ----------
+
+	addObject(obj: Object3D): void {
+		this.scene.add(obj);
+	}
+
+	removeObject(obj: Object3D): void {
+		this.scene.remove(obj);
+	}
+
+	/** Link curvature slider value (0..1) as currently rendered. */
+	get linkCurvatureAmount(): number {
+		return this.linkCurvature;
+	}
+
+	/** Physical pixels per world unit at distance 1 (matches the node shader's uPixelScale). */
+	get pointPixelScale(): number {
+		return this.pixelScale;
 	}
 
 	nodePosition(i: number, out: Vector3): Vector3 {

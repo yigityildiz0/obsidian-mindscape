@@ -2,7 +2,7 @@ import { forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } fro
 import type { SimLink, SimNode, Simulation } from 'd3-force-3d';
 import type { GraphData, LayoutParams } from '../types';
 import type { LayoutEngine } from './LayoutEngine';
-import { forceRadialCore, forceSpiral } from './galaxyForces';
+import { cortexGroups, cortexRadius, forceCortex, forceRadialCore, forceSpiral } from './galaxyForces';
 
 interface LNode extends SimNode {
 	x: number;
@@ -16,6 +16,7 @@ export class MainThreadForceLayout implements LayoutEngine {
 	private sim: Simulation<LNode> | null = null;
 	private simNodes: LNode[] = [];
 	private degrees: number[] = [];
+	private groups: Int32Array = new Int32Array(0);
 	private settled = true;
 	private _ticks = 0;
 
@@ -27,6 +28,7 @@ export class MainThreadForceLayout implements LayoutEngine {
 		this.dispose();
 		this.positions = positions;
 		this.degrees = data.nodes.map((n) => Math.max(n.degree, 1));
+		this.groups = cortexGroups(data.nodes);
 		this.simNodes = data.nodes.map((_, i) => ({
 			x: positions[i * 3] ?? 0,
 			y: positions[i * 3 + 1] ?? 0,
@@ -45,6 +47,7 @@ export class MainThreadForceLayout implements LayoutEngine {
 			.force('z', forceZ<LNode>(0).strength(params.centerPull))
 			.force('core', forceRadialCore(params.coreGravity, this.degrees))
 			.force('spiral', forceSpiral(params.spiral))
+			.force('cortex', forceCortex(params.cortex, this.groups, this.degrees, cortexRadius(this.simNodes.length)))
 			.stop();
 		this.sim.alpha(initialAlpha);
 		this._ticks = 0;
@@ -74,6 +77,7 @@ export class MainThreadForceLayout implements LayoutEngine {
 		(sim.force('z') as import('d3-force-3d').PositionForce<LNode> | undefined)?.strength(params.centerPull);
 		sim.force('core', forceRadialCore(params.coreGravity, this.degrees));
 		sim.force('spiral', forceSpiral(params.spiral));
+		sim.force('cortex', forceCortex(params.cortex, this.groups, this.degrees, cortexRadius(this.simNodes.length)));
 		this.reheat(0.5);
 	}
 

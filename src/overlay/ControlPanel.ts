@@ -8,8 +8,12 @@ import { COLOR_THEMES } from '../render/colorThemes';
 import { getLang, t, LANGS } from '../i18n';
 import type { Lang, LangPref } from '../i18n';
 import { drawPresetIcon } from './presetIcons';
+import { helpLines } from './NavCluster';
 import { Slider } from './Slider';
 import type { TopTag } from '../data/tagLens';
+
+/** Compact header label for CJK languages (two-letter codes would read as noise); the rest use the upper-cased code. */
+const LANG_SHORT: Partial<Record<Lang, string>> = { zh: '中', ja: '日', ko: '한' };
 
 export interface ControlPanelCallbacks {
 	onBloom: () => void;
@@ -71,10 +75,21 @@ const SECTION_DEFS: { id: string; group: 'look' | 'physics' | 'bloom' | 'space';
 	{ id: SEC.bloom, group: 'bloom', key: 'panel.sec.bloom' },
 ];
 
+/** Mindscape presets carry translated names; upstream ones keep name (zh) / nameEn. */
+const I18N_PRESET_NAMES: Record<string, Parameters<typeof t>[0]> = {
+	cortex: 'preset.name.cortex',
+	synapse: 'preset.name.synapse',
+	paper: 'preset.name.paper',
+	ink: 'preset.name.ink',
+};
+
 function presetName(p: StylePreset): string {
-	return getLang() === 'zh' ? p.name : (p.nameEn ?? p.name);
+	if (getLang() === 'zh') return p.name;
+	const key = STYLE_PRESETS.includes(p) ? I18N_PRESET_NAMES[p.id] : undefined;
+	return key ? t(key) : (p.nameEn ?? p.name);
 }
 function themeColor(id: string): string {
+	if (id === 'mono' || id === 'inkwell') return 'inherit'; // ink tones: follow the panel text color for contrast
 	return COLOR_THEMES.find((th) => th.id === id)?.colors[0] ?? '#9aa6c0';
 }
 
@@ -118,7 +133,7 @@ export class ControlPanel {
 		cb: ControlPanelCallbacks,
 	) {
 		this.cb = cb;
-		this.root = parent.createDiv({ cls: 'galaxy-panel gx-theme-dark' });
+		this.root = parent.createDiv({ cls: 'galaxy-panel gx-theme-dark', attr: { lang: getLang() } });
 		this.root.style.width = `${settings.panelWidth}px`;
 		this.buildResizer(cb);
 
@@ -126,12 +141,13 @@ export class ControlPanel {
 		const header = this.root.createDiv({ cls: 'galaxy-panel-header' });
 		this.statsEl = header.createDiv({ cls: 'galaxy-panel-stats', text: '…' });
 		header.createDiv({ cls: 'gx-head-spacer' });
-		// 语言：表头显示当前语言码，点开原生 Menu 选 自动 + 六语（当前项打勾）——比开关列扩展到多语言更干净
+		// 语言：表头显示当前语言码，点开原生 Menu 选 自动 + 全部语言（当前项打勾）——比开关列扩展到多语言更干净
 		const langBtn = header.createEl('button', { cls: 'gx-lang-btn', text: this.langLabel(getLang()) });
 		langBtn.setAttribute('aria-label', t('set.language'));
+		langBtn.setAttribute('title', t('set.language'));
 		langBtn.addEventListener('click', (e) => this.openLangMenu(e, cb));
-		const helpBtn = header.createEl('button', { cls: 'gx-ico', text: '?' });
-		const collapseBtn = header.createEl('button', { cls: 'gx-ico galaxy-panel-collapse', text: '−' });
+		const helpBtn = header.createEl('button', { cls: 'gx-ico', text: '?', attr: { 'aria-label': t('help.title'), title: t('help.title') } });
+		const collapseBtn = header.createEl('button', { cls: 'gx-ico galaxy-panel-collapse', text: '−', attr: { 'aria-label': t('panel.toggle') } });
 		const body = this.root.createDiv({ cls: 'galaxy-panel-body' });
 		this.body = body;
 		if (Platform.isMobile) {
@@ -163,7 +179,7 @@ export class ControlPanel {
 			if (s.panelSections[id]) det.setAttribute('open', '');
 			const sum = det.createEl('summary');
 			sum.createSpan({ cls: 'gx-caret', text: '▸' });
-			sum.createSpan({ text: t(key) });
+			sum.createSpan({ cls: 'gx-sec-title', text: t(key), attr: { title: t(key) } });
 			if (withMarker) {
 				sum.createSpan({ cls: 'gx-sec-head-spacer' });
 				const badge = sum.createSpan({ cls: 'gx-sec-badge' });
@@ -268,6 +284,7 @@ export class ControlPanel {
 			new Slider(phySec, { label: t('slider.phys.flatten'), min: 0, max: 0.8, step: 0.02, defaultValue: d.physics.flatten, get: () => s.physics.flatten, set: (v) => (s.physics.flatten = v), onInput: () => this.tracked(cb.onPhysics) }),
 			new Slider(phySec, { label: t('slider.phys.coreGravity'), min: -0.1, max: 0.3, step: 0.005, defaultValue: d.physics.coreGravity, get: () => s.physics.coreGravity, set: (v) => (s.physics.coreGravity = v), fmt: (v) => v.toFixed(3), onInput: () => this.tracked(cb.onPhysics) }),
 			new Slider(phySec, { label: t('slider.phys.spiral'), min: 0, max: 0.1, step: 0.005, defaultValue: d.physics.spiral, get: () => s.physics.spiral, set: (v) => (s.physics.spiral = v), fmt: (v) => v.toFixed(3), onInput: () => this.tracked(cb.onPhysics) }),
+			new Slider(phySec, { label: t('slider.phys.cortex'), min: 0, max: 1, step: 0.05, defaultValue: d.physics.cortex, get: () => s.physics.cortex, set: (v) => (s.physics.cortex = v), fmt: (v) => (v <= 0 ? t('value.off') : v.toFixed(2)), onInput: () => this.tracked(cb.onPhysics) }),
 		);
 
 		// —— 导航与动效区（可折叠；默认展开，记忆开合状态）——
@@ -275,7 +292,7 @@ export class ControlPanel {
 		if (s.panelSections['nav'] !== false) navSec.setAttribute('open', '');
 		const navSum = navSec.createEl('summary');
 		navSum.createSpan({ cls: 'gx-caret', text: '▸' });
-		navSum.createSpan({ text: t('zone.move') });
+		navSum.createSpan({ cls: 'gx-sec-title', text: t('zone.move'), attr: { title: t('zone.move') } });
 		navSec.addEventListener('toggle', () => cb.onSectionToggle('nav', navSec.open));
 		const navBody = navSec.createDiv({ cls: 'gx-section-body' });
 		// 自动环绕
@@ -326,7 +343,7 @@ export class ControlPanel {
 		if (s.panelSections['advanced']) advSec.setAttribute('open', '');
 		const advSum = advSec.createEl('summary');
 		advSum.createSpan({ cls: 'gx-caret', text: '▸' });
-		advSum.createSpan({ text: t('panel.sec.advanced') });
+		advSum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.advanced'), attr: { title: t('panel.sec.advanced') } });
 		advSec.addEventListener('toggle', () => cb.onSectionToggle('advanced', advSec.open));
 		const advBody = advSec.createDiv({ cls: 'gx-section-body' });
 		const qRow = advBody.createDiv({ cls: 'gx-seg' });
@@ -381,7 +398,7 @@ export class ControlPanel {
 		} catch {
 			/* 图标是装饰，画不出也不影响卡片 */
 		}
-		const nameSpan = nameRow.createSpan({ text: presetName(p) });
+		const nameSpan = nameRow.createSpan({ cls: 'gx-pcard-name', text: presetName(p), attr: { title: presetName(p) } });
 		// 内置预设的副标题=气质描述（有效区分信息）；自定义预设无副标题（避免每张都印同一句废话）
 		if (!isMine) card.createDiv({ cls: 'gx-pcard-s', text: t(`preset.sub.${p.id}` as Parameters<typeof t>[0]) });
 		if (isMine) {
@@ -477,7 +494,7 @@ export class ControlPanel {
 		if (s.panelSections['filter'] !== false) det.setAttribute('open', ''); // 新分区默认展开（过滤是主功能）
 		const sum = det.createEl('summary');
 		sum.createSpan({ cls: 'gx-caret', text: '▸' });
-		sum.createSpan({ text: t('panel.sec.filter') });
+		sum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.filter'), attr: { title: t('panel.sec.filter') } });
 		sum.createSpan({ cls: 'gx-sec-head-spacer' });
 		// 「全选」只在有点灭的文件夹时出现——没什么可还原时它是零信息量的
 		this.filterAllBtn = sum.createSpan({ cls: 'gx-sec-restore', text: t('filter.all') });
@@ -571,7 +588,7 @@ export class ControlPanel {
 		if (s.panelSections['tags'] === true || (s.panelSections['tags'] === undefined && s.showTags)) det.setAttribute('open', '');
 		const sum = det.createEl('summary');
 		sum.createSpan({ cls: 'gx-caret', text: '▸' });
-		sum.createSpan({ text: t('panel.sec.tags') });
+		sum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.tags'), attr: { title: t('panel.sec.tags') } });
 		det.addEventListener('toggle', () => cb.onSectionToggle('tags', det.open));
 		const tagBody = det.createDiv({ cls: 'gx-section-body' });
 		const row = tagBody.createDiv({ cls: 'galaxy-panel-row' });
@@ -633,7 +650,7 @@ export class ControlPanel {
 			const active = this.settings.tagLens === tag.id;
 			chip.toggleClass('is-active', active);
 			chip.setAttribute('aria-pressed', String(active));
-			chip.createSpan({ cls: 'gx-tag-name', text: tag.name });
+			chip.createSpan({ cls: 'gx-tag-name', text: tag.name, attr: { title: tag.name } });
 			chip.createSpan({ cls: 'gx-tag-count', text: String(tag.count) });
 			chip.addEventListener('click', () => {
 				this.cb.onTagLens(tag.id);
@@ -660,7 +677,8 @@ export class ControlPanel {
 			chip.toggleClass('is-off', hidden.has(folder));
 			const dot = chip.createSpan({ cls: 'gx-folder-dot' });
 			dot.style.setProperty('--gx-folder-color', this.cb.folderColorHex(folder));
-			chip.createSpan({ cls: 'gx-folder-name', text: folder === '' ? t('filter.rootFolder') : folder });
+			const folderLabel = folder === '' ? t('filter.rootFolder') : folder;
+			chip.createSpan({ cls: 'gx-folder-name', text: folderLabel, attr: { title: folderLabel } });
 			chip.createSpan({ cls: 'gx-folder-count', text: String(count) });
 
 			// 「只看」＝把其余全点灭。hover 才出，因为它是加速器不是主操作
@@ -695,7 +713,7 @@ export class ControlPanel {
 		if (!p) return false;
 		const s = this.settings;
 		if (group === 'bloom') return this.near(s.bloom.strength, p.bloom.strength) && this.near(s.bloom.radius, p.bloom.radius) && this.near(s.bloom.threshold, p.bloom.threshold);
-		if (group === 'physics') return (['repel', 'linkDistance', 'linkStrength', 'centerPull', 'flatten', 'coreGravity', 'spiral'] as const).every((k) => this.near(s.physics[k], p.physics[k]));
+		if (group === 'physics') return (['repel', 'linkDistance', 'linkStrength', 'centerPull', 'flatten', 'coreGravity', 'spiral', 'cortex'] as const).every((k) => this.near(s.physics[k], p.physics[k]));
 		if (group === 'space') return (['nebula', 'fieldStars', 'clusterClouds'] as const).every((k) => this.near(s.space[k], p.space[k])) && s.showStarfield === p.starfield;
 		return this.near(s.look.nodeSize, p.look.nodeSize) && this.near(s.look.linkOpacity, p.look.linkOpacity) && this.near(s.look.linkCurve, p.look.linkCurve) && this.near(s.look.twinkle, p.look.twinkle) && s.look.sizeBy === p.look.sizeBy && s.colorTheme === p.theme;
 	}
@@ -739,7 +757,7 @@ export class ControlPanel {
 		const pop = anchor.createDiv({ cls: 'gx-help-pop' });
 		pop.createEl('h4', { text: t('help.title') });
 		const lines = pop.createDiv({ cls: 'gx-help-lines' });
-		for (const key of ['help.orbit', 'help.pan', 'help.ctrlClick', 'help.wasd', 'help.select', 'help.keys', 'help.dblclick'] as const) {
+		for (const key of [...helpLines(this.settings.controlScheme), 'help.dblclick'] as const) {
 			lines.createDiv({ text: t(key) });
 		}
 		this.helpEl = pop;
@@ -819,12 +837,12 @@ export class ControlPanel {
 		});
 	}
 
-	/** 表头语言按钮的短标签：zh 用「中」，其余用大写码（EN/DE/IT/ES/PT） */
+	/** 表头语言按钮的短标签：中日韩用单字（中/日/한），其余用大写码（EN/DE/FR…） */
 	private langLabel(l: Lang): string {
-		return l === 'zh' ? '中' : l.toUpperCase();
+		return LANG_SHORT[l] ?? l.toUpperCase();
 	}
 
-	/** 语言菜单：自动 + 六语，当前偏好项打勾 */
+	/** 语言菜单：自动 + 全部语言（原生 Menu，超出视口高度时由 Obsidian 滚动），当前偏好项打勾 */
 	private openLangMenu(e: MouseEvent, cb: ControlPanelCallbacks): void {
 		const menu = new Menu();
 		menu.addItem((i) => i.setTitle(t('set.language.auto')).setChecked(this.settings.language === 'auto').onClick(() => cb.onLanguage('auto')));

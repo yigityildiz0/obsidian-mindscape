@@ -898,3 +898,389 @@ button.gx-tag-chip.is-active {
 .gx-card-depth-mini { display: inline-flex; border: 1px solid rgba(140, 160, 210, 0.16); border-radius: 5px; overflow: hidden; }
 .gx-card-depth-mini button { border: 0; background: transparent; color: rgba(150, 160, 185, 0.6); font-size: 9.5px; padding: 1px 7px; cursor: pointer; box-shadow: none; }
 .gx-card-depth-mini button.is-on { background: rgba(127, 155, 255, 0.2); color: rgba(230, 236, 246, 0.95); }
+
+/* ---------- Mindscape: cursors, navigation cluster, cheat sheet ---------- */
+
+.galaxy-view-content {
+	container-type: inline-size; /* width queries below follow the view, not the window */
+}
+
+.galaxy-view-canvas canvas.ms-canvas {
+	cursor: grab;
+	touch-action: none;
+}
+
+.galaxy-view-canvas canvas.ms-canvas.is-node-hover {
+	cursor: pointer;
+}
+
+.galaxy-view-canvas canvas.ms-canvas.is-dragging {
+	cursor: grabbing;
+}
+
+/*
+ * Bottom-right; bottom-center stays free for the Agent Pulse caption strip.
+ * The wrapper spans the view height (pointer-events: none) so the card can be capped to it.
+ */
+.ms-nav {
+	position: absolute;
+	top: 10px;
+	right: 10px;
+	/* clear Obsidian's floating status bar */
+	bottom: calc(36px + env(safe-area-inset-bottom, 0px));
+	z-index: 11;
+	display: flex;
+	flex-direction: row-reverse;
+	align-items: flex-end;
+	gap: 8px;
+	max-width: calc(100% - 20px);
+	pointer-events: none;
+}
+
+.ms-nav-buttons {
+	display: flex;
+	flex-direction: column;
+	flex: 0 0 auto;
+	gap: 2px;
+	padding: 3px;
+	pointer-events: auto;
+	border-radius: var(--radius-m, 8px);
+	background-color: color-mix(in srgb, var(--background-secondary) 82%, transparent);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-s);
+}
+
+.ms-nav-btn {
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--icon-color);
+}
+
+.ms-nav-btn:hover,
+.ms-nav-btn[aria-expanded='true'] {
+	color: var(--icon-color-hover);
+}
+
+.ms-nav-card {
+	flex: 0 1 280px;
+	min-width: 0;
+	min-height: 0;
+	max-height: 100%;
+	overflow-y: auto;
+	pointer-events: auto;
+	padding: 10px 12px;
+	border-radius: var(--radius-m, 8px);
+	background-color: var(--background-secondary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-l);
+	color: var(--text-normal);
+	font-size: var(--font-ui-small);
+	line-height: 1.45;
+}
+
+.ms-nav-card-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 6px;
+}
+
+.ms-nav-card-title {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-weight: var(--font-semibold);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ms-nav-card-close {
+	flex: 0 0 auto;
+	padding: 2px;
+}
+
+.ms-nav-card-hint {
+	margin-bottom: 6px;
+	padding: 6px 8px;
+	border-radius: var(--radius-s, 4px);
+	background-color: var(--background-modifier-hover);
+	overflow-wrap: anywhere;
+}
+
+.ms-nav-card-scheme {
+	color: var(--text-muted);
+	margin-bottom: 4px;
+	overflow-wrap: anywhere;
+}
+
+.ms-nav-card-lines {
+	margin: 0;
+	padding-left: 1.1em;
+}
+
+.ms-nav-card-lines li {
+	overflow-wrap: anywhere;
+}
+
+/* Mobile: the selection card owns the bottom edge, so the cluster sits top-right. */
+.gx-mobile .ms-nav {
+	bottom: 45%;
+	align-items: flex-start;
+}
+
+/* Narrow panes: the card stacks above the buttons and takes the full width. */
+@container (max-width: 420px) {
+	.ms-nav {
+		left: 10px;
+		flex-direction: column-reverse;
+		align-items: flex-end;
+	}
+
+	.gx-mobile .ms-nav {
+		flex-direction: column;
+	}
+
+	.ms-nav-card {
+		flex: 0 1 auto;
+		align-self: stretch;
+	}
+}
+
+.ms-notice-btn {
+	margin-top: 8px;
+}
+
+/* ---------- i18n: long strings (de / fr / ru / pl ...) wrap or ellipsize, never overflow ---------- */
+
+/* The panel never outgrows a narrow view; long words may break anywhere as a last resort. */
+.galaxy-panel {
+	max-width: calc(100% - 20px);
+}
+
+.galaxy-panel,
+.gx-card {
+	overflow-wrap: anywhere;
+}
+
+.galaxy-panel-stats {
+	min-width: 0;
+}
+
+.gx-lang-btn,
+.gx-ico {
+	flex: none;
+	white-space: nowrap;
+}
+
+/* Button rows: equal-width cells that wrap onto a new line before text can clip. */
+.galaxy-panel-row {
+	flex-wrap: wrap;
+}
+
+.galaxy-panel-row button,
+.gx-card-actions button,
+.gx-play,
+.gx-textlink {
+	height: auto;
+	min-height: var(--input-height, 30px);
+	min-width: 0;
+	max-width: 100%;
+	white-space: normal;
+	line-height: 1.25;
+	text-align: center;
+}
+
+.galaxy-panel-row button,
+.gx-card-actions button {
+	flex: 1 1 6em;
+}
+
+.gx-textlink {
+	min-height: 0;
+}
+
+.gx-mini-toggle {
+	flex: none;
+}
+
+.gx-textlink {
+	padding: 2px 4px;
+}
+
+/* Section headings: the title shrinks with an ellipsis, badges and the restore link stay readable. */
+.gx-section > summary {
+	min-width: 0;
+}
+
+.gx-caret {
+	flex: none;
+}
+
+.gx-sec-title {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.gx-sec-badge,
+.gx-sec-restore {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 50%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Navigation blocks: title and action button may stack instead of colliding. */
+.gx-nav-head {
+	flex-wrap: wrap;
+	gap: 4px 8px;
+}
+
+.gx-nav-head > span {
+	min-width: 0;
+}
+
+.gx-nav-head > button {
+	flex: 0 1 auto;
+}
+
+.gx-nav-sub,
+.gx-sub,
+.gx-pcard-s {
+	hyphens: auto;
+}
+
+/* Segmented control: wraps to a second row rather than squeezing four long labels. */
+.gx-seg {
+	flex-wrap: wrap;
+}
+
+.gx-seg button {
+	flex: 1 1 auto;
+	height: auto;
+	min-height: 26px;
+	min-width: 0;
+	white-space: normal;
+	line-height: 1.2;
+}
+
+/* Preset cards: grid cells may shrink below their content; names ellipsize. */
+.gx-cards {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.gx-pcard,
+.gx-pcard-n {
+	min-width: 0;
+}
+
+.gx-pcard-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Custom presets: keep the name clear of the hover menu button. */
+.gx-pcard:has(.gx-mine-ops) .gx-pcard-n {
+	padding-right: 24px;
+}
+
+.gx-pcard.is-renaming .gx-pcard-n {
+	padding-right: 0;
+}
+
+/* Sliders: label ellipsizes, value never wraps. */
+.gx-slider-head {
+	gap: 8px;
+}
+
+.gx-slider-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.gx-slider-value {
+	flex: none;
+	white-space: nowrap;
+}
+
+.gx-theme-select {
+	min-width: 0;
+	max-width: 100%;
+	text-overflow: ellipsis;
+}
+
+.gx-tag-name,
+.gx-folder-name {
+	min-width: 0;
+}
+
+.gx-folder-solo,
+.gx-folder-count {
+	flex: none;
+	white-space: nowrap;
+}
+
+.gx-filter-esc-t > span:last-child {
+	min-width: 0;
+}
+
+/* Help popover: stays inside the panel and scrolls when a translation runs long. */
+.gx-help-pop {
+	box-sizing: border-box;
+	max-width: calc(100% - 4px);
+	max-height: 60vh;
+	overflow-y: auto;
+}
+
+/* Node card */
+.gx-card-title {
+	overflow-wrap: anywhere;
+}
+
+.gx-card-meta,
+.gx-card-actions,
+.gx-card-depth {
+	flex-wrap: wrap;
+}
+
+/* Opening mask */
+.gx-mask-text,
+.gx-mask-btn {
+	max-width: 90%;
+	text-align: center;
+	overflow-wrap: anywhere;
+}
+
+.gx-mask-btn {
+	height: auto;
+	white-space: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.gx-mask-text {
+		animation: none;
+		opacity: 0.8;
+	}
+
+	.gx-mask,
+	.gx-label,
+	.gx-caret,
+	.gx-pcard,
+	.gx-mine-ops,
+	.gx-filter-esc-t span:first-child {
+		transition: none;
+	}
+}

@@ -179,3 +179,78 @@ describe('makeNodeColorFn (#23 2D 图谱配色导入修复)', () => {
 		expect(colorGroupsNeedTags([{ query: 'path:"Daily Notes"', color: '#ff5500' }])).toBe(false);
 	});
 });
+
+describe('makeNodeColorFn: OR and parenthesised groups (Mindscape)', () => {
+	const mk = (id: string, tags: string[] = []): GraphNode => ({
+		id,
+		name: id.split('/').pop()!.replace(/\.md$/, ''),
+		folderTop: id.includes('/') ? id.split('/')[0]! : '',
+		degree: 1,
+		inDegree: 1,
+		outDegree: 0,
+		fileSize: 100,
+		tags,
+		unresolved: false,
+		tag: false,
+	});
+	const hexOf = (fn: ReturnType<typeof makeNodeColorFn>, n: GraphNode) => `#${fn(n).getHexString()}`;
+
+	it('top-level OR: path:"a" OR path:"b" matches either folder', () => {
+		const fn = makeNodeColorFn([{ query: 'path:"Alpha" OR path:"Beta Notes"', color: '#ff0000' }]);
+		expect(hexOf(fn, mk('Alpha/x.md'))).toBe('#ff0000');
+		expect(hexOf(fn, mk('Beta Notes/y.md'))).toBe('#ff0000');
+		expect(hexOf(fn, mk('Gamma/z.md'))).not.toBe('#ff0000');
+	});
+
+	it('OR is an operator, not a bare word "or" (upstream bug)', () => {
+		const fn = makeNodeColorFn([{ query: 'path:Alpha OR path:Beta', color: '#ff0000' }]);
+		// a note whose name contains "or" but lives elsewhere must not match
+		expect(hexOf(fn, mk('Other/Doctor.md'))).not.toBe('#ff0000');
+	});
+
+	it('OR of AND groups: (path:a tag:x) OR path:b', () => {
+		const fn = makeNodeColorFn([{ query: '(path:Alpha tag:#work) OR path:Beta', color: '#00ff00' }]);
+		expect(hexOf(fn, mk('Alpha/x.md', ['#work']))).toBe('#00ff00');
+		expect(hexOf(fn, mk('Alpha/x.md', ['#home']))).not.toBe('#00ff00');
+		expect(hexOf(fn, mk('Beta/y.md'))).toBe('#00ff00');
+	});
+
+	it('implicit AND binds tighter than OR, and -( … ) negates a group', () => {
+		const fn = makeNodeColorFn([
+			{ query: 'path:Alpha -(tag:#draft OR tag:#old)', color: '#0000ff' },
+			{ query: 'tag:#a tag:#b OR tag:#c', color: '#ffff00' },
+		]);
+		expect(hexOf(fn, mk('Alpha/x.md'))).toBe('#0000ff');
+		expect(hexOf(fn, mk('Alpha/x.md', ['#old']))).not.toBe('#0000ff');
+		expect(hexOf(fn, mk('Other/q.md', ['#a', '#b']))).toBe('#ffff00');
+		expect(hexOf(fn, mk('Other/q.md', ['#a']))).not.toBe('#ffff00');
+		expect(hexOf(fn, mk('Other/q.md', ['#c']))).toBe('#ffff00');
+	});
+
+	it('keeps first-matching-group semantics', () => {
+		const fn = makeNodeColorFn([
+			{ query: 'path:Alpha OR path:Beta', color: '#111111' },
+			{ query: 'path:Beta', color: '#222222' },
+		]);
+		expect(hexOf(fn, mk('Beta/y.md'))).toBe('#111111');
+	});
+
+	it('quoted parentheses stay part of the value; unbalanced parens do not throw', () => {
+		const fn = makeNodeColorFn([
+			{ query: 'path:"Work (2026)"', color: '#123456' },
+			{ query: '(path:Gamma', color: '#654321' },
+			{ query: 'path:Delta)', color: '#abcdef' },
+		]);
+		expect(hexOf(fn, mk('Work (2026)/x.md'))).toBe('#123456');
+		expect(hexOf(fn, mk('Gamma/x.md'))).toBe('#654321');
+		expect(hexOf(fn, mk('Delta/x.md'))).toBe('#abcdef');
+	});
+
+	it('tag detection and folder coverage understand the new syntax', () => {
+		expect(colorGroupsNeedTags([{ query: 'path:a OR (tag:#x path:b)', color: '#000000' }])).toBe(true);
+		expect(colorGroupsNeedTags([{ query: 'path:a OR path:b', color: '#000000' }])).toBe(false);
+		// an OR group colors more than one folder partially: it never claims a whole folder's hue slot
+		expect(folderCoveredByGroups('Alpha', [{ query: 'path:Alpha OR path:Beta', color: '#000000' }])).toBe(false);
+		expect(folderCoveredByGroups('Alpha', [{ query: '(path:Alpha)', color: '#000000' }])).toBe(true);
+	});
+});

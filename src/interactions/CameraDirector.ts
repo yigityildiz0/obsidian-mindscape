@@ -1,6 +1,8 @@
-import { CatmullRomCurve3, MOUSE, PerspectiveCamera, Spherical, Vector3 } from 'three';
+import { CatmullRomCurve3, PerspectiveCamera, Spherical, Vector3 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CRUISE, FLY_TO } from '../constants';
+import { CRUISE, DRAG_THRESHOLD_PX, FLY_TO } from '../constants';
+import type { ControlScheme, DragModifiers } from './controlScheme';
+import { dragMode, orbitControlsMapping } from './controlScheme';
 import { progress01, safeFrameSeconds } from '../timing/frameClock';
 
 function easeInOutCubic(t: number): number {
@@ -11,7 +13,19 @@ const WORLD_UP = new Vector3(0, 1, 0);
 const BANK_MAX = 0.6; // 飞掠最大侧倾（弧度，~34°）
 // 取景余量：相机竖直 FOV 恰好容下节点云球半径后，再乘该系数留出四周留白（>1 = 更远的全局视角）
 const FRAMING_MARGIN = 1.5;
-const DRAG_THRESHOLD_PX = 4; // 指针移动超过此阈值才算「拖动」→ 才打断环绕；纯点击（选点）不打断
+/** One zoom step (buttons, +/- keys): distance multiplier. */
+const ZOOM_STEP = 0.8;
+
+/** Is the focused element something the user types into (never steal focus from it)? */
+function isEditable(el: Element | null): boolean {
+	if (!el) return false;
+	if (el.instanceOf(HTMLInputElement) || el.instanceOf(HTMLTextAreaElement) || el.instanceOf(HTMLSelectElement)) return true;
+	return el.instanceOf(HTMLElement) && el.isContentEditable;
+}
+
+function prefersReducedMotion(win: Window): boolean {
+	return win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
 
 interface Tween {
 	elapsedMs: number;
@@ -55,7 +69,8 @@ const FLY_KEYS = new Set(['w', 'a', 's', 'd', 'q', 'e']);
 
 /**
  * 镜头导演：三层交互自由度（G1 反馈「像 FPS / Google Earth 一样移动」）
- * - 轨道基底：左键拖环绕 · 右键拖 / Ctrl(⌘)+左键拖 平移 · 滚轮缩放
+ * - 轨道基底（Mindscape）：方案见 controlScheme.ts——'graph' 左键平移 / 右键·Alt·Shift 环绕；
+ *   'orbit' 左键环绕 / 右键·修饰键 平移。滚轮朝光标缩放，修饰键逐次移动实时读取。
  * - FPS 飞行：WASD 前后左右 + Q/E 升降，速度随离目标距离自适应，Shift ×3
  * - 编排：点击/搜索飞行 tween、闲置巡航（双不可通约周期）、F 飞向选中、R 回总览
  * 按键只在画布聚焦时生效（tabindex），不抢 Obsidian 全局快捷键。
@@ -68,6 +83,7 @@ export class CameraDirector {
 	tourActive = false;
 	/** 初始/回总览取景仰角（度）：盘类预设俯视看臂（~50°），默认 18° */
 	private framingElevDeg = 18;
+	private framingSide = 0.35;
 
 	private controls: OrbitControls;
 	private tween: Tween | null = null;
@@ -84,6 +100,10 @@ export class CameraDirector {
 	private pendingDensityDir: Vector3 | null = null;
 	private pressed = new Set<string>();
 	private shiftHeld = false;
+	private scheme: ControlScheme = 'graph';
+	private mods: DragModifiers = { shift: false, alt: false, ctrl: false, meta: false };
+	/** Auto-orbit after a click was requested (focusOrbit setting); cleared by any input. */
+	private focusOrbitActive = false;
 	private tmpOffset = new Vector3();
 	private tmpSph = new Spherical();
 	private tmpDir = new Vector3();
@@ -98,9 +118,45 @@ export class CameraDirector {
 		this.controls = new OrbitControls(camera, dom);
 		this.controls.enableDamping = true;
 		this.controls.dampingFactor = 0.08;
+		this.controls.zoomToCursor = true; // 滚轮朝光标缩放（倍率式，天然随距离缩放速度）
+		this.controls.zoomSpeed = 1.2;
+		this.controls.keyPanSpeed = 24;
+		this.controls.listenToKeyEvents(dom); // 方向键平移（Shift+方向键环绕），仅画布聚焦时
 		dom.tabIndex = 0; // 画布可聚焦 → 键盘飞行不影响 Obsidian 其他快捷键
+		dom.addClass('ms-canvas');
+		this.setControlScheme('graph');
 		this.bindPointer();
 		this.bindKeys();
+	}
+
+	/** Switch the control scheme live (settings tab). */
+	setControlScheme(scheme: ControlScheme): void {
+		this.scheme = scheme;
+		const m = orbitControlsMapping(scheme);
+		this.controls.mouseButtons = { ...m.mouseButtons };
+		this.controls.touches = { ...m.touches };
+	}
+
+	get controlScheme(): ControlScheme {
+		return this.scheme;
+	}
+
+	/** Sane zoom limits derived from the graph radius (never inside a node, never lost in space). */
+	setDistanceLimits(fitRadius: number): void {
+		const r = Math.max(fitRadius, 1);
+		this.controls.minDistance = Math.min(Math.max(r * 0.02, 1), 20);
+		this.controls.maxDistance = Math.max(r * 12, 400);
+	}
+
+	/** One zoom step toward (+1) or away from (-1) the orbit target, smoothly. */
+	zoomStep(direction: 1 | -1): void {
+		this.markInput();
+		const offset = this.camera.position.clone().sub(this.controls.target);
+		const len = offset.length();
+		if (len < 1e-6) return;
+		const next = Math.min(Math.max(len * (direction > 0 ? ZOOM_STEP : 1 / ZOOM_STEP), this.controls.minDistance), this.controls.maxDistance);
+		offset.multiplyScalar(next / len);
+		this.startTween(this.controls.target.clone().add(offset), this.controls.target.clone(), 220);
 	}
 
 	get target(): Vector3 {
@@ -112,6 +168,7 @@ export class CameraDirector {
 		this.cruiseAnchor = null;
 		this.tween = null; // 任何输入打断飞行（停在当前位置，不跳变）
 		this.path = null; // 任何输入也打断巡游路径
+		this.focusOrbitActive = false;
 	}
 
 	/** 是否正在跑一段巡游路径（TourDirector 据此决定何时发下一腿） */
@@ -158,37 +215,74 @@ export class CameraDirector {
 	}
 
 	private bindPointer(): void {
-		// 只有「真正拖动 / 缩放」才打断环绕——纯点击（选点）不该停巡航（旧版按下即停 + 10s 才恢复 = 太容易打断）。
+		// 只有「真正拖动 / 缩放」才打断环绕——纯点击（选点）不该停巡航。
+		// 鼠标左/右键拖动由这里按当前修饰键逐次决定（平移/环绕），中键与触摸交给 OrbitControls。
 		let downX = 0;
 		let downY = 0;
 		let dragging = false;
+		let drag: { pointerId: number; button: number; lastX: number; lastY: number } | null = null;
+		const readMods = (e: MouseEvent | KeyboardEvent) => {
+			this.mods = { shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey };
+		};
+		const applyDrag = (dx: number, dy: number, button: number) => {
+			const mode = dragMode(this.scheme, button, this.mods);
+			if (mode === 'orbit') {
+				const h = Math.max(this.dom.clientHeight, 1);
+				this.controls.rotateLeft((2 * Math.PI * dx) / h);
+				this.controls.rotateUp((2 * Math.PI * dy) / h);
+			} else if (mode === 'pan') {
+				this.controls.pan(dx, dy);
+			}
+		};
 		const onDown = (e: PointerEvent) => {
-			this.dom.focus();
-			// Google Earth 式平移：⌘/Shift/Ctrl + 左键拖（macOS 的 Ctrl+点击被系统征用为右键，
-			// 所以 Mac 上主用 ⌘ 或 Shift；右键拖原生就是平移）
-			this.controls.mouseButtons.LEFT =
-				e.metaKey || e.shiftKey || e.ctrlKey ? MOUSE.PAN : MOUSE.ROTATE;
+			if (!e.isTrusted) return;
+			this.dom.focus({ preventScroll: true });
+			readMods(e);
 			downX = e.clientX;
 			downY = e.clientY;
 			dragging = false;
+			drag = e.pointerType !== 'touch' && (e.button === 0 || e.button === 2)
+				? { pointerId: e.pointerId, button: e.button, lastX: e.clientX, lastY: e.clientY }
+				: null;
 			// 注意：此处不 markInput——等移动超阈值才算拖动
 		};
 		const onMove = (e: PointerEvent) => {
-			if (dragging || e.buttons === 0) return; // 未按住不算拖动
-			if (Math.hypot(e.clientX - downX, e.clientY - downY) > DRAG_THRESHOLD_PX) {
+			readMods(e); // 修饰键实时读取：拖动中按下/松开 Shift 立即切换平移/环绕
+			if (e.buttons === 0) return; // 未按住不算拖动
+			if (!dragging && Math.hypot(e.clientX - downX, e.clientY - downY) > DRAG_THRESHOLD_PX) {
 				dragging = true;
 				this.markInput(); // 拖动确立 → 接管相机、停环绕（OrbitControls 每帧读当前机位，无跳变）
+				this.dom.addClass('is-dragging');
 			}
+			if (!drag || drag.pointerId !== e.pointerId || !dragging) return;
+			applyDrag(e.clientX - drag.lastX, e.clientY - drag.lastY, drag.button);
+			drag.lastX = e.clientX;
+			drag.lastY = e.clientY;
+		};
+		const onUp = (e: PointerEvent) => {
+			if (drag && drag.pointerId !== e.pointerId) return;
+			drag = null;
+			this.dom.removeClass('is-dragging');
+		};
+		const onEnter = () => {
+			const doc = this.dom.ownerDocument;
+			if (doc.activeElement !== this.dom && !isEditable(doc.activeElement)) this.dom.focus({ preventScroll: true });
 		};
 		const onWheel = () => this.markInput(); // 缩放是明确操作，直接打断
 		const onTouchMove = () => this.markInput(); // 触摸：拖动/捏合才打断（点按不触发 touchmove）
 		this.dom.addEventListener('pointerdown', onDown, { capture: true });
 		this.dom.addEventListener('pointermove', onMove);
+		this.dom.addEventListener('pointerup', onUp);
+		this.dom.addEventListener('pointercancel', onUp);
+		this.dom.addEventListener('pointerenter', onEnter);
 		this.dom.addEventListener('wheel', onWheel, { passive: true });
 		this.dom.addEventListener('touchmove', onTouchMove, { passive: true });
 		this.disposeFns.push(() => {
 			this.dom.removeEventListener('pointerdown', onDown, { capture: true });
 			this.dom.removeEventListener('pointermove', onMove);
+			this.dom.removeEventListener('pointerup', onUp);
+			this.dom.removeEventListener('pointercancel', onUp);
+			this.dom.removeEventListener('pointerenter', onEnter);
 			this.dom.removeEventListener('wheel', onWheel);
 			this.dom.removeEventListener('touchmove', onTouchMove);
 		});
@@ -198,7 +292,14 @@ export class CameraDirector {
 		const onKeyDown = (e: KeyboardEvent) => {
 			const k = e.key.toLowerCase();
 			this.shiftHeld = e.shiftKey;
-			if (FLY_KEYS.has(k)) {
+			this.mods = { shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey };
+			if (e.ctrlKey || e.metaKey) return; // 不抢 Obsidian 的 Ctrl/⌘ 组合键
+			if (k === '+' || k === '=' || k === '-' || k === '_') {
+				this.zoomStep(k === '-' || k === '_' ? -1 : 1);
+				e.preventDefault();
+			} else if (k.startsWith('arrow')) {
+				this.markInput(); // 方向键由 OrbitControls 平移/环绕；这里只负责打断巡航
+			} else if (FLY_KEYS.has(k)) {
 				this.pressed.add(k);
 				this.markInput();
 				e.preventDefault();
@@ -213,9 +314,13 @@ export class CameraDirector {
 		};
 		const onKeyUp = (e: KeyboardEvent) => {
 			this.shiftHeld = e.shiftKey;
+			this.mods = { shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey };
 			this.pressed.delete(e.key.toLowerCase());
 		};
-		const onBlur = () => this.pressed.clear();
+		const onBlur = () => {
+			this.pressed.clear();
+			this.mods = { shift: false, alt: false, ctrl: false, meta: false };
+		};
 		this.dom.addEventListener('keydown', onKeyDown);
 		this.dom.addEventListener('keyup', onKeyUp);
 		this.dom.addEventListener('blur', onBlur);
@@ -256,8 +361,9 @@ export class CameraDirector {
 	}
 
 	/** 盘类预设俯视看臂：设更高仰角（applyStylePreset / 启动时按预设设置） */
-	setFramingElev(deg: number): void {
+	setFramingElev(deg: number, side = 0.35): void {
 		this.framingElevDeg = deg;
+		this.framingSide = side;
 	}
 
 	/**
@@ -269,7 +375,7 @@ export class CameraDirector {
 		const dist = (Math.max(fitRadius, 1) / Math.sin(vfov / 2)) * FRAMING_MARGIN;
 		const elev = (this.framingElevDeg * Math.PI) / 180;
 		// 视线方向：仰角 + 轻微 z 偏移取 3/4 视角看出深度；单位化后乘距离，再落到质心上
-		return new Vector3(Math.cos(elev), Math.sin(elev), 0.35).normalize().multiplyScalar(dist).add(center);
+		return new Vector3(Math.cos(elev), Math.sin(elev), this.framingSide).normalize().multiplyScalar(dist).add(center);
 	}
 
 	/** R/回中心：平滑回总览（绕质心 center，居中不偏） */
@@ -281,10 +387,11 @@ export class CameraDirector {
 	 * 飞达节点后立即开始环绕（不等闲置 10s），且旋转方向优先扫过邻居密集的一侧
 	 * （G2 反馈：5 条链接 4 条朝南 → 先划过南方）。
 	 */
-	beginFocusOrbit(densityDir: Vector3 | null): void {
+	beginFocusOrbit(densityDir: Vector3 | null, force = false): void {
 		this.pendingDensityDir = densityDir;
 		this.cruiseAnchor = null;
 		this.idleMs = CRUISE.resumeDelayMs + 1;
+		if (force) this.focusOrbitActive = true; // focusOrbit setting: orbit this node even with cruise off
 	}
 
 	flyTo(nodePos: Vector3, nodeRadius: number, onDone?: () => void): void {
@@ -302,9 +409,10 @@ export class CameraDirector {
 	}
 
 	private startTween(toPos: Vector3, toTarget: Vector3, durMs: number, onDone?: () => void): void {
+		const win = this.dom.ownerDocument.defaultView ?? activeWindow;
 		this.tween = {
 			elapsedMs: 0,
-			durMs,
+			durMs: prefersReducedMotion(win) ? 1 : durMs,
 			fromPos: this.camera.position.clone(),
 			toPos,
 			fromTarget: this.controls.target.clone(),
@@ -392,7 +500,7 @@ export class CameraDirector {
 		const flying = this.applyFly(motionFrameS);
 
 		if (!flying) this.idleMs += frameMs;
-		if (!flying && (this.cruiseEnabled || this.tourActive) && this.idleMs > CRUISE.resumeDelayMs) {
+		if (!flying && (this.cruiseEnabled || this.tourActive || this.focusOrbitActive) && this.idleMs > CRUISE.resumeDelayMs) {
 			// 0→满速渐起，无顿挫
 			const ramp = Math.min(Math.max((this.idleMs - CRUISE.resumeDelayMs) / CRUISE.rampUpMs, 0), 1);
 			if (!this.cruiseAnchor) {

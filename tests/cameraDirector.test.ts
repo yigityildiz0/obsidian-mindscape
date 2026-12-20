@@ -9,6 +9,10 @@ vi.mock('three/examples/jsm/controls/OrbitControls.js', async () => {
 			enableDamping = false;
 			dampingFactor = 0;
 			mouseButtons = { LEFT: 0 };
+			touches = {};
+			minDistance = 0;
+			maxDistance = Infinity;
+			listenToKeyEvents(): void {}
 			update(): void {}
 			dispose(): void {}
 		},
@@ -23,6 +27,9 @@ function makeDom(): HTMLElement {
 		addEventListener: vi.fn(),
 		removeEventListener: vi.fn(),
 		focus: vi.fn(),
+		addClass: vi.fn(),
+		removeClass: vi.fn(),
+		ownerDocument: { defaultView: { matchMedia: () => ({ matches: false }) } },
 	} as unknown as HTMLElement;
 }
 

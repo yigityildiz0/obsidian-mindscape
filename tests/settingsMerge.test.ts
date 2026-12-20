@@ -121,3 +121,56 @@ describe('mergeSettings adaptive labels (PR #16)', () => {
 		expect(mergeSettings({ adaptiveLabels: 'yes' }).adaptiveLabels).toBe(false);
 	});
 });
+
+describe('mergeSettings: Mindscape keys', () => {
+	it('new install: graph controls, no focus orbit, idle cruise off, space surface', () => {
+		const m = mergeSettings(undefined);
+		expect(m.controlScheme).toBe('graph');
+		expect(m.focusOrbit).toBe(false);
+		expect(m.cruise).toBe(false);
+		expect(m.surface).toBe('space');
+		expect(m.physics.cortex).toBe(0);
+		expect(m.galaxyImportOffered).toBe(false);
+	});
+
+	it('existing (Galaxy View) user keeps a saved cruise value, missing new keys get defaults', () => {
+		const m = mergeSettings({ cruise: true, cruiseSpeed: 1.4, activePreset: 'minimal' });
+		expect(m.cruise).toBe(true);
+		expect(m.cruiseSpeed).toBe(1.4);
+		expect(m.activePreset).toBe('minimal');
+		expect(m.controlScheme).toBe('graph');
+		expect(m.focusOrbit).toBe(false);
+		expect(mergeSettings({ cruise: false }).cruise).toBe(false);
+	});
+
+	it('saved Mindscape keys survive; invalid values fall back', () => {
+		const m = mergeSettings({ controlScheme: 'orbit', focusOrbit: true, surface: 'paper', physics: { cortex: 0.8 }, language: 'tr' });
+		expect(m.controlScheme).toBe('orbit');
+		expect(m.focusOrbit).toBe(true);
+		expect(m.surface).toBe('paper');
+		expect(m.physics.cortex).toBe(0.8);
+		expect(m.language).toBe('tr');
+		const bad = mergeSettings({ controlScheme: 'fly', surface: 'neon', focusOrbit: 'yes' });
+		expect(bad.controlScheme).toBe('graph');
+		expect(bad.surface).toBe('space');
+		expect(bad.focusOrbit).toBe(false);
+	});
+
+	it('old custom presets get cortex 0 and no surface', () => {
+		const m = mergeSettings({
+			customPresets: [
+				{
+					id: 'custom-old',
+					name: 'x',
+					starfield: true,
+					theme: 'hubble',
+					bloom: { strength: 0.3, radius: 0.3, threshold: 0.2 },
+					physics: { repel: 100, linkDistance: 50, linkStrength: 1, centerPull: 0.05, flatten: 0, coreGravity: 0, spiral: 0 },
+					look: { nodeSize: 1, linkOpacity: 0.1, twinkle: 0.5, sizeBy: 'degree' },
+				},
+			],
+		});
+		expect(m.customPresets[0]!.physics.cortex).toBe(0);
+		expect(m.customPresets[0]!.surface).toBeUndefined();
+	});
+});

@@ -17,7 +17,7 @@ const prod = process.argv[2] === 'production';
 const outDir = prod
 	? path.resolve('./dist')
 	: (process.env.GALAXY_OUTDIR ??
-		path.resolve('./dev-vault/.obsidian/plugins/galaxy-view'));
+		path.resolve('./dev-vault/.obsidian/plugins/mindscape'));
 
 fs.mkdirSync(outDir, { recursive: true });
 

@@ -5,8 +5,14 @@ import { DE } from './de';
 import { IT } from './it';
 import { ES } from './es';
 import { PT } from './pt';
+import { TR } from './tr';
+import { FR } from './fr';
+import { JA } from './ja';
+import { KO } from './ko';
+import { RU } from './ru';
+import { PL } from './pl';
 
-export type Lang = 'en' | 'zh' | 'de' | 'it' | 'es' | 'pt';
+export type Lang = 'en' | 'zh' | 'de' | 'it' | 'es' | 'pt' | 'tr' | 'fr' | 'ja' | 'ko' | 'ru' | 'pl';
 /**
  * English is canonical: the set of keys comes from EN, values are plain strings.
  * (Deriving keys from `typeof EN` keeps a missing key in any dict a compile error,
@@ -23,11 +29,17 @@ export const LANGS: { code: Lang; name: string }[] = [
 	{ code: 'it', name: 'Italiano' },
 	{ code: 'es', name: 'Español' },
 	{ code: 'pt', name: 'Português' },
+	{ code: 'tr', name: 'Türkçe' },
+	{ code: 'fr', name: 'Français' },
+	{ code: 'ja', name: '日本語' },
+	{ code: 'ko', name: '한국어' },
+	{ code: 'ru', name: 'Русский' },
+	{ code: 'pl', name: 'Polski' },
 ];
 
-const DICTS: Record<Lang, Dict> = { en: EN, zh: ZH, de: DE, it: IT, es: ES, pt: PT };
+export const DICTS: Record<Lang, Dict> = { en: EN, zh: ZH, de: DE, it: IT, es: ES, pt: PT, tr: TR, fr: FR, ja: JA, ko: KO, ru: RU, pl: PL };
 /** Obsidian locale prefixes we map to a supported language (checked in order). */
-const DETECT: Lang[] = ['zh', 'de', 'it', 'es', 'pt'];
+const DETECT: Lang[] = ['zh', 'de', 'it', 'es', 'pt', 'tr', 'fr', 'ja', 'ko', 'ru', 'pl'];
 
 let lang: Lang = 'en';
 let active: Dict = EN;
