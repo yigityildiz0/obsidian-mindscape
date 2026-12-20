@@ -33,11 +33,12 @@ const SAME_OK: Partial<Record<Lang, string[]>> = {
 		'card.tag',
 		'set.language.auto',
 		'preset.name.synapse',
+		'preset.name.supernova',
 	],
-	it: ['panel.sec.tour', 'q.auto', 'card.tag', 'set.language.auto'],
-	es: ['q.auto', 'set.language.auto'],
-	pt: ['card.tag'],
-	fr: ['preset.name.cortex', 'preset.name.synapse', 'q.auto', 'set.language.auto', 'card.tagNotes', 'hud.notes', 'panel.group.galaxies'],
+	it: ['panel.sec.tour', 'q.auto', 'card.tag', 'set.language.auto', 'preset.name.supernova'],
+	es: ['q.auto', 'set.language.auto', 'preset.name.supernova'],
+	pt: ['card.tag', 'preset.name.supernova'],
+	fr: ['preset.name.cortex', 'preset.name.synapse', 'preset.name.supernova', 'preset.name.minimal', 'q.auto', 'set.language.auto', 'card.tagNotes', 'hud.notes', 'panel.group.galaxies'],
 	pl: ['q.auto', 'set.language.auto', 'card.tag', 'tour.stop'],
 };
 

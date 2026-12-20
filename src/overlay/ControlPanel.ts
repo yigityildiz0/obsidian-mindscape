@@ -75,8 +75,16 @@ const SECTION_DEFS: { id: string; group: 'look' | 'physics' | 'bloom' | 'space';
 	{ id: SEC.bloom, group: 'bloom', key: 'panel.sec.bloom' },
 ];
 
-/** Mindscape presets carry translated names; upstream ones keep name (zh) / nameEn. */
+/** Preset names are translated per language; zh keeps the upstream Chinese name. */
 const I18N_PRESET_NAMES: Record<string, Parameters<typeof t>[0]> = {
+	galaxy: 'preset.name.galaxy',
+	spiral: 'preset.name.spiral',
+	orbits: 'preset.name.orbits',
+	deepfield: 'preset.name.deepfield',
+	nebula: 'preset.name.nebula',
+	minimal: 'preset.name.minimal',
+	fireworks: 'preset.name.fireworks',
+	supernova: 'preset.name.supernova',
 	cortex: 'preset.name.cortex',
 	synapse: 'preset.name.synapse',
 	paper: 'preset.name.paper',

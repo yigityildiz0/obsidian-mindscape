@@ -2,7 +2,7 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-20
 
 ### Added
 - Quality tiers **Low, Balanced, High, Ultra** (plus Mobile). **Auto** (default) picks a start tier from the graphics card and adapts live: it lowers render resolution (100 → 85 → 70 %) before dropping a tier and climbs back only after a calm period. The panel shows the tier actually running.
@@ -11,7 +11,11 @@ All notable changes to Mindscape. The format follows [Keep a Changelog](https://
 - Links of the hovered note light up slightly.
 - Render on demand: a still, settled scene stops drawing entirely; background twinkle/drift alone runs at 30 fps on Low/Balanced.
 
+### Fixed
+- A lost WebGL context (GPU reset, sleep/wake, display change) is recovered automatically: three.js restores it, or the view is rebuilt once after 2 s. A second loss within 30 s shows the click-to-rebuild mask.
+
 ### Changed
+- The eight original presets have translated names in every language (for example Turkish: Galaksi, Sarmal, Yörüngeler, Derin uzay, Bulutsu, Sade, Havai fişek, Süpernova).
 - Low renders straight to the canvas (no post chain, bloom, nebula or cluster clouds); Balanced uses half-resolution bloom and a pixel ratio of at most 1.5.
 - Labels: 12 px minimum, never overlap (lower-priority labels fade out), fewer labels on Low, gentle fade in/out; calmer panel spacing and type sizes, better contrast for preset subtitles and muted text on light themes; eased help card; reduced-motion skips the opening reveal.
 - A saved *Low* quality from 1.0 maps to *Balanced* (the closest match); *High*, *Mobile-sim* and *Auto* are unchanged.

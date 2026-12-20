@@ -1,6 +1,6 @@
 {
 	"name": "mindscape",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Cinematic 3D mindscape view for your Obsidian vault (fork of Galaxy View by Rick)",
 	"main": "main.js",
 	"type": "module",
