@@ -108,6 +108,9 @@ void main() {
 	else if (vKind < 1.5) a = smoothstep(0.18, 0.0, abs(d - 0.78));
 	else a = exp(-d * d * 6.0);
 	gl_FragColor = vec4(vColor, vAlpha * a);
+	// no-ops inside the composer; color-correct when the Low tier renders straight to the canvas
+	#include <tonemapping_fragment>
+	#include <colorspace_fragment>
 }`;
 
 function easeOut(t: number): number {

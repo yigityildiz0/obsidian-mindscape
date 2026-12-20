@@ -187,7 +187,7 @@ Mindscape works fully without Agent Pulse; you just see no pulses.
 - **Filter**: click a folder in the legend to hide it, hover for *only*, or use a name query (`file:`, `path:`, `-term`, quoted phrases).
 - **Tags**: optional Tag Lens, tag colors and top-tag hubs (off by default, no cost while off).
 - **Import 2D colors**: reuses the color groups of your core graph (`path:`, `file:`, `tag:`, `-`, `OR`, parentheses). Runs on first open and by button.
-- **Quality tiers**: Auto, High, Low, Mobile. Auto drops a tier when the frame rate suffers.
+- **Quality tiers**: Auto, Low, Balanced, High, Ultra (plus Mobile-sim). Auto picks a tier for your graphics card, then trades resolution first and quality second to stay smooth; still scenes stop rendering.
 - **Visual mode**: always-dark deep space, or *Match theme* for light Obsidian themes.
 - **Languages**: English, 中文, Deutsch, Italiano, Español, Português, Türkçe, Français, 日本語, 한국어, Русский, Polski. Auto follows Obsidian.
 
@@ -237,7 +237,7 @@ Everyday tuning (bloom, physics, appearance, backdrop, cruise, tour, filter, tag
 | Setting | Notes |
 |---|---|
 | Language | Auto or one of 12 |
-| Rendering quality | Auto, High, Low, Mobile-sim |
+| Rendering quality | Auto, Low, Balanced, High, Ultra, Mobile-sim |
 | Visual mode | Deep space, or Match theme |
 | Show orphan notes, unresolved links, suggested links, starfield | Toggles |
 | Zoom-aware node labels | Larger hubs first, smaller notes as you zoom in |
@@ -474,7 +474,7 @@ Mindscape, Agent Pulse olmadan da tam çalışır; yalnızca nabız görmezsin.
 - **Filtre**: göstergedeki bir klasöre tıklayınca gizlenir, üzerine gelince *yalnız* seçeneği çıkar; ad sorgusu da kullanılabilir (`file:`, `path:`, `-terim`, tırnaklı ifadeler).
 - **Etiketler**: isteğe bağlı Tag Lens, etiket renkleri ve en sık etiket merkezleri (varsayılan kapalı, kapalıyken maliyeti yok).
 - **2D renkleri içe aktar**: çekirdek grafındaki renk gruplarını kullanır (`path:`, `file:`, `tag:`, `-`, `OR`, parantez). İlk açılışta ve düğmeyle çalışır.
-- **Kalite kademeleri**: Otomatik, Yüksek, Düşük, Mobil. Otomatik, kare hızı düşerse bir kademe iner.
+- **Kalite kademeleri**: Otomatik, Düşük, Dengeli, Yüksek, En yüksek (ve Mobil benzetimi). Otomatik, ekran kartına göre bir kademe seçer; akıcılık için önce çözünürlüğü, sonra kaliteyi ayarlar. Sahne durunca çizim de durur.
 - **Görsel mod**: hep koyu derin uzay ya da açık Obsidian temaları için *Temaya uy*.
 - **Diller**: English, 中文, Deutsch, Italiano, Español, Português, Türkçe, Français, 日本語, 한국어, Русский, Polski. Otomatik seçenek Obsidian'ın dilini izler.
 
@@ -526,7 +526,7 @@ Günlük ince ayarlar (parlama, fizik, görünüm, arka plan, gezinti, tur, filt
 | Ayar | Not |
 |---|---|
 | Dil | Otomatik ya da 12 dilden biri |
-| İşleme kalitesi | Otomatik, Yüksek, Düşük, Mobil benzetimi |
+| İşleme kalitesi | Otomatik, Düşük, Dengeli, Yüksek, En yüksek, Mobil benzetimi |
 | Görsel mod | Derin uzay ya da Temaya uy |
 | Yetim notlar, çözümsüz bağlantılar, önerilen bağlantılar, yıldız alanı | Aç/kapa düğmeleri |
 | Yakınlaştırmaya duyarlı etiketler | Önce büyük merkezler, yaklaştıkça küçük notlar |

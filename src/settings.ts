@@ -1,6 +1,21 @@
 import { boundedTagHubLimit } from './data/tagLens';
 import type { ControlScheme } from './interactions/controlScheme';
 import { isControlScheme } from './interactions/controlScheme';
+import { QUALITY_PREFS, type QualityPref } from './quality/tiers';
+import { LANGS, type LangPref } from './i18n';
+
+/** Quality settings schema: 2 = Low/Balanced/High/Ultra (1.1). Absent = the old high/low pair. */
+export const QUALITY_SCHEMA = 2;
+
+/**
+ * Saved quality → current scale. The old 'low' was DPR 1 with bloom kept, which is what Balanced
+ * is now (the new Low drops the post chain entirely); 'high', 'mobile' and 'auto' keep their meaning.
+ */
+export function migrateQuality(raw: unknown, schema: unknown): QualityPref {
+	const v = QUALITY_PREFS.includes(raw as QualityPref) ? (raw as QualityPref) : 'auto';
+	if (schema !== QUALITY_SCHEMA && v === 'low') return 'balanced';
+	return v;
+}
 
 export interface BloomSettings {
 	strength: number;
@@ -85,14 +100,17 @@ export interface GalaxySettings {
 	/** 随镜头缩放逐级显示节点名称（可选，默认关闭） */
 	adaptiveLabels: boolean;
 	colorTheme: string;
-	qualityOverride: 'auto' | 'high' | 'low' | 'mobile'; // mobile 档在桌面=移动模拟 // 最近应用的配色主题 id；'imported'=二维导入，'custom'=洗牌后
+	/** Rendering quality: auto (GPU pick + governor) or a manual tier; mobile on desktop = simulation. */
+	qualityOverride: QualityPref;
+	/** Schema of qualityOverride (see migrateQuality). */
+	qualitySchema: number;
 	preset: VisualPreset;
 	/** 当前激活的风格预设 id（面板「由 X 设定 / 已自定义」标记用） */
 	activePreset: string;
 	/** 用户保存的自定义预设（可排序/删除） */
 	customPresets: import('./render/stylePresets').StylePreset[];
 	/** UI language: auto follows Obsidian (see src/i18n), or one of the 12 supported codes. */
-	language: import('./i18n').LangPref;
+	language: LangPref;
 	/** 面板各折叠分区的展开状态（稳定 sectionId → 是否展开） */
 	panelSections: Record<string, boolean>;
 	/** 浮动面板宽度（px，可拖右边缘调整） */
@@ -137,6 +155,7 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	adaptiveLabels: false,
 	colorTheme: 'imported',
 	qualityOverride: 'auto',
+	qualitySchema: QUALITY_SCHEMA,
 	preset: 'deep-space',
 	activePreset: 'galaxy',
 	customPresets: [],
@@ -251,11 +270,8 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			typeof (sv as Record<string, unknown>)['colorTheme'] === 'string'
 				? ((sv as Record<string, unknown>)['colorTheme'] as string)
 				: d.colorTheme,
-		qualityOverride: (['auto', 'high', 'low', 'mobile'] as const).includes(
-			(sv as Record<string, unknown>)['qualityOverride'] as 'auto',
-		)
-			? ((sv as Record<string, unknown>)['qualityOverride'] as 'auto' | 'high' | 'low' | 'mobile')
-			: d.qualityOverride,
+		qualityOverride: migrateQuality((sv as Record<string, unknown>)['qualityOverride'], (sv as Record<string, unknown>)['qualitySchema']),
+		qualitySchema: QUALITY_SCHEMA,
 		preset: sv.preset === 'adaptive' ? 'adaptive' : 'deep-space',
 		activePreset: typeof sv.activePreset === 'string' ? sv.activePreset : d.activePreset,
 		customPresets: Array.isArray(sv.customPresets)
@@ -277,9 +293,8 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 						},
 					}))
 			: [],
-		language: (['auto', 'en', 'zh', 'de', 'it', 'es', 'pt', 'tr'] as const).includes(sv.language as 'auto')
-			? (sv.language as import('./i18n').LangPref)
-			: d.language,
+		// all 12 languages persist (the list used to stop at tr, so fr/ja/ko/ru/pl reset on restart)
+		language: sv.language === 'auto' || LANGS.some((l) => l.code === sv.language) ? (sv.language as LangPref) : d.language,
 		panelSections:
 			sv.panelSections && typeof sv.panelSections === 'object' && !Array.isArray(sv.panelSections)
 				? (Object.fromEntries(

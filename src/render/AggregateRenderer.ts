@@ -5,6 +5,7 @@ import {
 	Color,
 	DynamicDrawUsage,
 	Group,
+	HalfFloatType,
 	LineBasicMaterial,
 	LineDashedMaterial,
 	LineSegments,
@@ -17,6 +18,7 @@ import {
 	Vector2,
 	Vector3,
 	WebGLRenderer,
+	WebGLRenderTarget,
 } from 'three';
 import type { Object3D } from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -41,11 +43,26 @@ const MIDLINE_LINK_DIM = 0.12;
 import { fitGraphPositions, GRAPH_FIT_RADIUS_FACTOR } from './graphTransform';
 import { ClusterClouds, NebulaDome } from './nebula';
 import type { VisualTokens } from './presets';
-import { effectivePixelRatio, type QualityTier } from '../quality/tiers';
+import { TIERS, msaaSamples, tierPixelRatio, type QualityTier } from '../quality/tiers';
 import { DEEP_SPACE } from './presets';
 import { maxPositionRadius, revealScale } from './reveal';
 
 const FOCUS_FADE_S = 0.28;
+/** Energy-preserving bloom mip weights (sum 3.0 like three's default): softer, wider falloff. */
+const BLOOM_FACTORS = [0.946, 0.804, 0.587, 0.397, 0.266];
+/** Node sprite growth when the soft halo is on (disk keeps its apparent size). */
+const HALO_SPRITE_SCALE = 1.4;
+const HUB_GLOW = 0.6;
+const HOVER_LINK_OPACITY = 0.5;
+const HOVER_FALLBACK_COLOR = new Color('#9aa4b2');
+
+export interface RendererOptions {
+	/**
+	 * Canvas MSAA, fixed for the context's lifetime. Without it a composer-less tier (Low) keeps
+	 * anti-aliasing through a multisampled composer target instead.
+	 */
+	antialias?: boolean;
+}
 
 /**
  * 聚合渲染器：全部节点 1×Points、全部链接 1×LineSegments、星空 3×Points、
@@ -57,7 +74,14 @@ export class AggregateRenderer {
 	readonly renderer: WebGLRenderer;
 
 	private scene = new Scene();
-	private composer: EffectComposer;
+	/** null = render straight to the canvas (Low tier). */
+	private composer: EffectComposer | null = null;
+	private composerSamples = -1;
+	private bloomScale = 1;
+	private tier: QualityTier = TIERS.high;
+	private renderScale = 1;
+	/** Supersampling thins 1-px GL lines; their opacity is lifted by the same factor. */
+	private lineBoost = 1;
 	private bloomPass: UnrealBloomPass;
 	private outputPass: OutputPass;
 	private renderPass: RenderPass;
@@ -82,6 +106,11 @@ export class AggregateRenderer {
 	private selLinks: ({ source: number; target: number } | undefined)[] = []; // 高亮边子集（曲线填充用）
 	private selTier1: number[] = [];
 	private selTier2: number[] = [];
+	// —— hover highlight: the hovered node's links, a lighter echo of the selection layer ——
+	private hoverSegments: LineSegments | null = null;
+	private hoverGeometry: BufferGeometry | null = null;
+	private hoverMaterial: LineBasicMaterial | null = null;
+	private hoverLinks: ({ source: number; target: number } | undefined)[] = [];
 	private starfield: Group;
 	private twinkler: Twinkler;
 	private starfieldEnabled = true;
@@ -100,6 +129,7 @@ export class AggregateRenderer {
 	private nebulaTintA = '#46d4dc';
 	private nebulaTintB = '#9a7fe0';
 	private tierCloudsAllowed = true;
+	private tierNebulaAllowed = true;
 	private tierStarScale = 1;
 	private reveal: { elapsedMs: number; durMs: number; maxR: number; target: Float32Array } | null = null;
 	private revealActiveUniform = { value: 0 };
@@ -136,11 +166,15 @@ export class AggregateRenderer {
 	private ghostTargetVec = new Vector3();
 	private pixelScale = 1;
 	private nodeScale = 1;
+	private readonly canvasAntialias: boolean;
+	/** prefers-reduced-motion: background drift and twinkle hold still. */
+	reducedMotion = false;
 
-	constructor(container: HTMLElement, graphRadiusEstimate: number) {
+	constructor(container: HTMLElement, graphRadiusEstimate: number, opts: RendererOptions = {}) {
 		this.graphRadiusEstimate = graphRadiusEstimate;
-		this.renderer = new WebGLRenderer({ antialias: false, alpha: false });
-		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+		this.canvasAntialias = opts.antialias ?? false;
+		this.renderer = new WebGLRenderer({ antialias: this.canvasAntialias, alpha: false });
+		this.renderer.setPixelRatio(Math.min(this.devicePixelRatio, 2));
 		this.renderer.toneMapping = ACESFilmicToneMapping;
 		this.renderer.toneMappingExposure = 1.05;
 		this.renderer.info.autoReset = false;
@@ -154,7 +188,6 @@ export class AggregateRenderer {
 		this.twinkler = sf.twinkler;
 		this.scene.add(this.starfield);
 
-		this.composer = new EffectComposer(this.renderer);
 		this.renderPass = new RenderPass(this.scene, this.camera);
 		this.bloomPass = new UnrealBloomPass(
 			new Vector2(2, 2),
@@ -162,10 +195,58 @@ export class AggregateRenderer {
 			BLOOM_DEFAULTS.radius,
 			BLOOM_DEFAULTS.threshold,
 		);
+		const factors = this.bloomPass.compositeMaterial.uniforms['bloomFactors'];
+		if (factors) factors.value = BLOOM_FACTORS;
 		this.outputPass = new OutputPass();
-		this.composer.addPass(this.renderPass);
-		this.composer.addPass(this.bloomPass);
-		this.composer.addPass(this.outputPass);
+		this.rebuildComposer(0);
+	}
+
+	private get devicePixelRatio(): number {
+		return this.renderer.domElement.ownerDocument.defaultView?.devicePixelRatio ?? window.devicePixelRatio;
+	}
+
+	/**
+	 * Composer with an explicit (optionally multisampled) HalfFloat target. The passes are reused;
+	 * EffectComposer.dispose only frees its own targets and copy pass.
+	 */
+	private rebuildComposer(samples: number): void {
+		this.composer?.dispose();
+		const rt = new WebGLRenderTarget(2, 2, { type: HalfFloatType, samples });
+		rt.texture.name = 'Mindscape.composer';
+		const composer = new EffectComposer(this.renderer, rt);
+		composer.addPass(this.renderPass);
+		composer.addPass(this.bloomPass);
+		composer.addPass(this.outputPass);
+		this.composer = composer;
+		this.composerSamples = samples;
+		this.sizeComposer();
+	}
+
+	private sizeComposer(): void {
+		const c = this.composer;
+		if (!c) return;
+		const pr = this.renderer.getPixelRatio();
+		c.setPixelRatio(pr);
+		c.setSize(this.lastW, this.lastH);
+		// half-resolution bloom on Balanced: the blur is wide anyway, a quarter of the fill cost
+		const bs = this.bloomScale > 0 ? this.bloomScale : 1;
+		this.bloomPass.setSize(Math.max(Math.round(this.lastW * pr * bs), 2), Math.max(Math.round(this.lastH * pr * bs), 2));
+	}
+
+	/** Composer on/off and MSAA samples for the current tier and buffer size. */
+	private syncComposer(): void {
+		const pr = this.renderer.getPixelRatio();
+		const pixels = this.lastW * pr * this.lastH * pr;
+		// composer-less tier on a context created without canvas MSAA: a 4× composer target keeps edges smooth
+		const samples = msaaSamples(this.tier.composer ? this.tier.msaa : 4, pixels, this.renderer.capabilities.maxSamples);
+		if (!this.tier.composer && (this.canvasAntialias || samples === 0)) {
+			this.composer?.dispose();
+			this.composer = null;
+			this.composerSamples = -1;
+			return;
+		}
+		if (!this.composer || samples !== this.composerSamples) this.rebuildComposer(samples);
+		else this.sizeComposer();
 	}
 
 	// ---------- 数据与颜色 ----------
@@ -213,17 +294,24 @@ export class AggregateRenderer {
 			fragmentShader: NODE_FRAGMENT_SHADER,
 			vertexColors: true,
 			transparent: true,
+			premultipliedAlpha: true,
 			depthWrite: false,
 			uniforms: {
 				uPixelScale: { value: this.pixelScale },
 				uSizeMul: { value: this.nodeScale },
 				uLightMode: { value: this.tokens.lightMode ? 1 : 0 },
 				uMaxPoint: { value: 110 * this.renderer.getPixelRatio() },
+				uMinPoint: { value: 1.5 * this.renderer.getPixelRatio() },
+				uSpriteScale: { value: this.tier.nodeHalo ? HALO_SPRITE_SCALE : 1 },
+				uDiskR: { value: this.tier.nodeHalo ? 0.5 / HALO_SPRITE_SCALE : 0.5 },
+				uHalo: { value: 0 },
+				uHubGlow: { value: 0 },
 				uRevealActive: this.revealActiveUniform,
 				uRevealProgress: this.revealProgressUniform,
 				uRevealMaxRadius: this.revealMaxRadiusUniform,
 			},
 		});
+		this.syncNodeLook();
 		this.nodePoints = new Points(this.nodeGeometry, this.nodeMaterial);
 		this.nodePoints.renderOrder = 1; // 节点永远盖住链接网
 		this.nodePoints.frustumCulled = false;
@@ -236,6 +324,22 @@ export class AggregateRenderer {
 		this.recolor();
 		this.updatePositions();
 		this.buildSelLayer(); // 数据重建后恢复高亮层
+		this.setHoverLinks([]); // indices are stale after a rebuild
+	}
+
+	/** Node sprite uniforms that depend on tier, surface and pixel ratio. */
+	private syncNodeLook(): void {
+		const u = this.nodeMaterial?.uniforms;
+		if (!u) return;
+		const pr = this.renderer.getPixelRatio();
+		const halo = this.tier.nodeHalo && !this.tokens.lightMode;
+		u['uSpriteScale']!.value = halo ? HALO_SPRITE_SCALE : 1;
+		u['uDiskR']!.value = halo ? 0.5 / HALO_SPRITE_SCALE : 0.5;
+		u['uHalo']!.value = halo ? 0.16 : 0;
+		u['uHubGlow']!.value = halo && this.bloomPass.enabled ? HUB_GLOW : 0;
+		u['uMaxPoint']!.value = 110 * pr;
+		u['uMinPoint']!.value = 1.5 * pr;
+		u['uLightMode']!.value = this.tokens.lightMode ? 1 : 0;
 	}
 
 	/** 链接层几何按当前 K（曲率/档位）分配；曲率 0↔>0 或档位变化时重建（毫秒级一次性） */
@@ -296,7 +400,7 @@ export class AggregateRenderer {
 		this.ghostMaterial = new LineDashedMaterial({
 			vertexColors: true,
 			transparent: true,
-			opacity: 0.22,
+			opacity: this.ghostOpacity,
 			depthWrite: false,
 			dashSize: 2.6,
 			gapSize: 3.4,
@@ -398,7 +502,7 @@ export class AggregateRenderer {
 		const p = Math.min(reveal.elapsedMs / reveal.durMs, 1);
 		this.revealProgressUniform.value = p;
 		this.syncRevealLinkOpacity(p);
-		if (this.ghostMaterial) this.ghostMaterial.opacity = 0.22 * Math.min(p * 1.6, 1);
+		if (this.ghostMaterial) this.ghostMaterial.opacity = this.ghostOpacity * Math.min(p * 1.6, 1);
 		this.updateGhostPositions(); // ≤500 条建议边；保留虚线世界尺度，避免 shader 压缩 dash pattern
 		if (p >= 1) {
 			this.resetRevealState();
@@ -473,15 +577,15 @@ export class AggregateRenderer {
 	private activateRevealSelectionLayer(target: Float32Array): void {
 		if (!this.selGeometry || !this.selSegments || this.selLinks.length === 0) return;
 		this.fillRevealAttributes(this.selGeometry, target, this.selLinks, this.linkK);
-		this.revealSelMaterial ??= this.createRevealLinkMaterial(0.85);
-		this.revealSelMaterial.opacity = 0.85 * Math.min(this.revealProgressUniform.value * 1.6, 1);
+		this.revealSelMaterial ??= this.createRevealLinkMaterial(this.selOpacity);
+		this.revealSelMaterial.opacity = this.selOpacity * Math.min(this.revealProgressUniform.value * 1.6, 1);
 		this.selSegments.material = this.revealSelMaterial;
 	}
 
 	private syncRevealLinkOpacity(progress: number): void {
 		const fade = Math.min(Math.max(progress, 0) * 1.6, 1);
 		if (this.revealLinkMaterial) this.revealLinkMaterial.opacity = this.effectiveLinkOpacity() * fade;
-		if (this.revealSelMaterial) this.revealSelMaterial.opacity = 0.85 * fade;
+		if (this.revealSelMaterial) this.revealSelMaterial.opacity = this.selOpacity * fade;
 	}
 
 	private resetRevealState(): void {
@@ -491,7 +595,7 @@ export class AggregateRenderer {
 		this.revealMaxRadiusUniform.value = 1;
 		if (this.linkSegments && this.linkMaterial) this.linkSegments.material = this.linkMaterial;
 		if (this.selSegments && this.selMaterial) this.selSegments.material = this.selMaterial;
-		if (this.ghostMaterial) this.ghostMaterial.opacity = 0.22;
+		if (this.ghostMaterial) this.ghostMaterial.opacity = this.ghostOpacity;
 	}
 
 	get revealing(): boolean {
@@ -578,6 +682,7 @@ export class AggregateRenderer {
 		fillLinkPositions(linkAttr.array as Float32Array, this.renderPositions, this.data.links, this.linkK, this.linkCurvature);
 		linkAttr.needsUpdate = true;
 		this.updateSelPositions();
+		this.updateHoverPositions();
 		this.updateGhostPositions();
 	}
 
@@ -646,7 +751,7 @@ export class AggregateRenderer {
 		this.selMaterial = new LineBasicMaterial({
 			vertexColors: true,
 			transparent: true,
-			opacity: 0.85,
+			opacity: this.selOpacity,
 			depthWrite: false,
 		});
 		this.selSegments = new LineSegments(this.selGeometry, this.selMaterial);
@@ -664,14 +769,100 @@ export class AggregateRenderer {
 		attr.needsUpdate = true;
 	}
 
+	/**
+	 * Hover echo: the hovered node's links drawn a little brighter than the web (no labels, no dimming).
+	 * Pass [] to clear. Same geometry path as the selection layer, so curves line up exactly.
+	 */
+	setHoverLinks(linkIdx: number[]): void {
+		this.hoverLinks = linkIdx.map((i) => this.data.links[i]);
+		const m = this.hoverLinks.length;
+		const vertsPerLink = this.linkK * 2;
+		const verts = m * vertsPerLink;
+		if (m === 0) {
+			if (this.hoverSegments) this.hoverSegments.visible = false;
+			return;
+		}
+		// one growable buffer pair reused across hovers (a mouse sweep must not churn GPU buffers)
+		const posAttr = this.hoverGeometry?.getAttribute('position') as BufferAttribute | undefined;
+		if (!this.hoverGeometry || !posAttr || posAttr.count < verts) {
+			const capacity = Math.max(verts, (posAttr?.count ?? 0) * 2, 256);
+			if (!this.hoverGeometry) this.hoverGeometry = new BufferGeometry();
+			else this.hoverGeometry.dispose(); // frees the old GPU buffers; the object is reused
+			this.hoverGeometry.setAttribute('position', new BufferAttribute(new Float32Array(capacity * 3), 3));
+			this.hoverGeometry.setAttribute('color', new BufferAttribute(new Float32Array(capacity * 3), 3));
+		}
+		if (!this.hoverMaterial) {
+			this.hoverMaterial = new LineBasicMaterial({
+				vertexColors: true,
+				transparent: true,
+				opacity: Math.min(HOVER_LINK_OPACITY * this.lineBoost, 1),
+				depthWrite: false,
+			});
+		}
+		if (!this.hoverSegments) {
+			this.hoverSegments = new LineSegments(this.hoverGeometry, this.hoverMaterial);
+			this.hoverSegments.renderOrder = 1;
+			this.hoverSegments.frustumCulled = false;
+			this.scene.add(this.hoverSegments);
+		}
+		const colAttr = this.hoverGeometry.getAttribute('color') as BufferAttribute;
+		const col = colAttr.array as Float32Array;
+		const hsl = { h: 0, s: 0, l: 0 };
+		const ink = this.tokens.linkInk ? new Color(this.tokens.linkInk) : null;
+		const c = new Color();
+		for (let k = 0; k < m; k++) {
+			const l = this.hoverLinks[k];
+			if (!l) continue;
+			const sNode = this.data.nodes[l.source];
+			if (ink) c.copy(ink);
+			else {
+				c.copy(sNode ? this.colorFn(sNode) : HOVER_FALLBACK_COLOR);
+				c.getHSL(hsl);
+				c.setHSL(hsl.h, Math.min(hsl.s * 1.1, 1), this.tokens.lightMode ? 0.4 : 0.58);
+			}
+			for (let v = 0; v < vertsPerLink; v++) {
+				const o = (k * vertsPerLink + v) * 3;
+				col[o] = c.r;
+				col[o + 1] = c.g;
+				col[o + 2] = c.b;
+			}
+		}
+		colAttr.clearUpdateRanges();
+		colAttr.addUpdateRange(0, verts * 3);
+		colAttr.needsUpdate = true;
+		this.hoverGeometry.setDrawRange(0, verts);
+		this.hoverSegments.visible = !this.reveal;
+		this.updateHoverPositions();
+	}
+
+	private updateHoverPositions(): void {
+		if (!this.hoverGeometry || this.hoverLinks.length === 0) return;
+		const attr = this.hoverGeometry.getAttribute('position') as BufferAttribute;
+		fillLinkPositions(attr.array as Float32Array, this.renderPositions, this.hoverLinks, this.linkK, this.linkCurvature);
+		attr.clearUpdateRanges();
+		attr.addUpdateRange(0, this.hoverLinks.length * this.linkK * 6);
+		attr.needsUpdate = true;
+	}
+
+	private get ghostOpacity(): number {
+		return Math.min(0.22 * this.lineBoost, 1);
+	}
+
+	private get selOpacity(): number {
+		return Math.min(0.85 * this.lineBoost, 1);
+	}
+
 	private effectiveLinkOpacity(): number {
-		const base = this.baseLinkOpacity * this.tokens.linkOpacityScale;
+		const base = Math.min(this.baseLinkOpacity * this.tokens.linkOpacityScale * this.lineBoost, 1);
 		return this.focusActive ? base * 0.25 : base;
 	}
 
 	private syncLinkOpacity(): void {
 		const opacity = this.effectiveLinkOpacity();
 		if (this.linkMaterial) this.linkMaterial.opacity = opacity;
+		if (this.selMaterial) this.selMaterial.opacity = this.selOpacity;
+		if (this.hoverMaterial) this.hoverMaterial.opacity = Math.min(HOVER_LINK_OPACITY * this.lineBoost, 1);
+		if (this.ghostMaterial && !this.reveal) this.ghostMaterial.opacity = this.ghostOpacity;
 		if (this.reveal) this.syncRevealLinkOpacity(this.revealProgressUniform.value);
 		else if (this.revealLinkMaterial) this.revealLinkMaterial.opacity = opacity;
 	}
@@ -684,10 +875,8 @@ export class AggregateRenderer {
 		this.starfield.visible = tokens.starfield && this.starfieldEnabled;
 		this.syncSpace(); // 晨昼强制关背景形态层
 		this.renderer.toneMapping = tokens.lightMode ? NoToneMapping : ACESFilmicToneMapping;
-		if (this.nodeMaterial) {
-			this.nodeMaterial.uniforms['uLightMode']!.value = tokens.lightMode ? 1 : 0;
-		}
 		this.bloomPass.enabled = tokens.bloomEnabled && this.tierBloomAllowed && bloomStrengthFromSettings > 0.001;
+		this.syncNodeLook();
 		if (tokens.motes && !this.motes) this.buildMotes();
 		if (this.motes) this.motes.visible = tokens.motes;
 		this.syncLinkOpacity();
@@ -710,7 +899,7 @@ export class AggregateRenderer {
 	private syncSpace(): void {
 		const allowed = this.tokens.space;
 		// 星云天幕：首次开启才建+烘焙（几十 ms 一次性）；此后强度只调透明度
-		const nebulaV = allowed ? this.space.nebula : 0;
+		const nebulaV = allowed && this.tierNebulaAllowed ? this.space.nebula : 0;
 		if (nebulaV > 0.005 && !this.nebula) {
 			// 体积云半径 = 图半径 ×2.6：云团包裹住图、有近有远，而非贴在无穷远球壳
 			this.nebula = new NebulaDome(this.graphRadiusEstimate * 2.6);
@@ -800,15 +989,29 @@ export class AggregateRenderer {
 	// ---------- 渲染循环 ----------
 
 	render(deltaS: number, animationDeltaS = deltaS): void {
-		this.starfield.rotation.y += STARFIELD_ROTATION_RAD_PER_S * deltaS;
-		if (this.starfield.visible) this.twinkler.update(deltaS, this.twinkleFreq);
-		if (this.nebula?.visible) this.nebula.update(deltaS);
-		if (this.fieldStars) this.fieldStars.rotation.y -= STARFIELD_ROTATION_RAD_PER_S * 0.6 * deltaS; // 反向慢转 = 视差
-		if (this.motes?.visible) this.motes.rotation.y -= STARFIELD_ROTATION_RAD_PER_S * 2 * deltaS;
+		if (!this.reducedMotion) {
+			this.starfield.rotation.y += STARFIELD_ROTATION_RAD_PER_S * deltaS;
+			if (this.starfield.visible) this.twinkler.update(deltaS, this.twinkleFreq);
+			if (this.nebula?.visible) this.nebula.update(deltaS);
+			if (this.fieldStars) this.fieldStars.rotation.y -= STARFIELD_ROTATION_RAD_PER_S * 0.6 * deltaS; // 反向慢转 = 视差
+			if (this.motes?.visible) this.motes.rotation.y -= STARFIELD_ROTATION_RAD_PER_S * 2 * deltaS;
+		}
 		if (this.dimAnimating) this.stepDim(deltaS);
 		if (this.reveal) this.stepReveal(animationDeltaS);
+		if (this.hoverSegments) this.hoverSegments.visible = !this.reveal && this.hoverLinks.length > 0;
 		this.renderer.info.reset();
-		this.composer.render();
+		if (this.composer) this.composer.render();
+		else this.renderer.render(this.scene, this.camera);
+	}
+
+	/** Something on screen changes by itself this frame (reveal, focus fade). */
+	get animating(): boolean {
+		return this.reveal !== null || this.dimAnimating;
+	}
+
+	/** Only background motion is visible: sky rotation/twinkle, nebula, field-star or mote drift. */
+	get ambientActive(): boolean {
+		return this.starfield.visible || !!this.nebula?.visible || this.fieldStars !== null || !!this.motes?.visible;
 	}
 
 	private stepDim(deltaS: number): void {
@@ -838,6 +1041,7 @@ export class AggregateRenderer {
 		this.bloomPass.radius = p.radius;
 		this.bloomPass.threshold = p.threshold;
 		this.bloomPass.enabled = this.tokens.bloomEnabled && this.tierBloomAllowed && p.strength > 0.001;
+		this.syncNodeLook();
 	}
 
 	getBloomStrength(): number {
@@ -846,50 +1050,64 @@ export class AggregateRenderer {
 
 	setBloomStrength(v: number): void {
 		this.bloomPass.strength = v;
-		this.bloomPass.enabled = this.tokens.bloomEnabled && this.tierBloomAllowed && v > 0.001;
+		const enabled = this.tokens.bloomEnabled && this.tierBloomAllowed && v > 0.001;
+		if (enabled === this.bloomPass.enabled) return;
+		this.bloomPass.enabled = enabled;
+		this.syncNodeLook();
 	}
 
-	/** 质量档位（M4）：pixelRatio / bloom 门控 / 星空密度 / 曲线段数 / 背景层预算 */
+	/** Quality tier: post chain, MSAA, pixel ratio, bloom gate, star density, curve segments, background budget. */
 	applyTier(tier: QualityTier, bloomStrengthFromSettings: number): void {
+		const prev = this.tier;
+		this.tier = tier;
 		this.tierBloomAllowed = tier.bloomAllowed;
-		const pixelRatio = effectivePixelRatio(window.devicePixelRatio, tier.pixelRatioCap);
-		this.renderer.setPixelRatio(pixelRatio);
-		this.composer.setPixelRatio(pixelRatio);
+		this.bloomScale = tier.bloomScale;
 		this.bloomPass.enabled = this.tokens.bloomEnabled && this.tierBloomAllowed && bloomStrengthFromSettings > 0.001;
-		// 星空按档位密度重建（一次性，毫秒级）
-		const visible = this.starfield.visible;
-		const rotation = this.starfield.rotation.y;
-		disposeStarfield(this.starfield);
-		this.scene.remove(this.starfield);
-		const sf = buildStarfield(Math.max(this.graphRadiusEstimate * 6.5, 1600), tier.starScale);
-		this.starfield = sf.group;
-		this.twinkler = sf.twinkler;
-		this.starfield.visible = visible;
-		this.starfield.rotation.y = rotation;
-		this.scene.add(this.starfield);
+		// 星空按档位密度重建（一次性，毫秒级）——only when the density actually changes
+		if (prev.starScale !== tier.starScale) {
+			const visible = this.starfield.visible;
+			const rotation = this.starfield.rotation.y;
+			disposeStarfield(this.starfield);
+			this.scene.remove(this.starfield);
+			const sf = buildStarfield(Math.max(this.graphRadiusEstimate * 6.5, 1600), tier.starScale);
+			this.starfield = sf.group;
+			this.twinkler = sf.twinkler;
+			this.starfield.visible = visible;
+			this.starfield.rotation.y = rotation;
+			this.scene.add(this.starfield);
+		}
 		// 曲线段数换档：几何重建 + 重染 + 高亮层重建（一次性）
 		this.tierLinkSegs = tier.linkSegments;
 		if (this.linkGeometry && segsFor(this.linkCurvature, this.tierLinkSegs) !== this.linkK) {
 			this.buildLinkLayer();
 			this.recolor();
 			this.buildSelLayer();
+			this.setHoverLinks([]);
 			if (this.reveal) this.activateRevealLinkLayer(this.reveal.target);
 			else this.updatePositions();
 		}
 		// 背景层预算：星云 sprite 密度 / 浮星密度缩放 / 云雾开关
 		this.tierCloudsAllowed = tier.clusterCloudsAllowed;
+		this.tierNebulaAllowed = tier.nebulaAllowed;
 		if (this.tierStarScale !== tier.starScale) {
 			this.tierStarScale = tier.starScale;
 			if (this.nebula) {
 				this.nebula.setQuality(tier.starScale);
 				this.nebula.bake(this.nebulaTintA, this.nebulaTintB); // 按新密度重生成云团
 			}
+			this.fieldStarsDensity = -1; // 强制按新档位缩放重建浮星
 		}
-		this.fieldStarsDensity = -1; // 强制按新档位缩放重建浮星
 		this.syncSpace();
-		this.resize(this.lastW, this.lastH); // pixelRatio 变化 → 重算 uPixelScale/uMaxPoint 与缓冲尺寸
-		const u = this.nodeMaterial?.uniforms['uMaxPoint'];
-		if (u) u.value = 110 * this.renderer.getPixelRatio();
+		this.clouds?.setIntensity(this.tokens.space && this.tierCloudsAllowed ? this.space.clusterClouds : 0);
+		this.resize(this.lastW, this.lastH); // pixel ratio, composer/MSAA and point uniforms follow the tier
+		this.syncNodeLook();
+	}
+
+	/** Governor's dynamic resolution (1, 0.85, 0.7 of the tier's pixel ratio). */
+	setRenderScale(scale: number): void {
+		if (scale === this.renderScale) return;
+		this.renderScale = scale;
+		this.resize(this.lastW, this.lastH);
 	}
 
 	setLinkOpacity(v: number): void {
@@ -915,15 +1133,28 @@ export class AggregateRenderer {
 		this.lastH = h;
 		this.camera.aspect = w / h;
 		this.camera.updateProjectionMatrix();
+		const dpr = this.devicePixelRatio;
+		const pr = tierPixelRatio(this.tier, dpr, w, h, this.renderScale);
+		if (pr !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(pr);
 		this.renderer.setSize(w, h);
-		this.composer.setSize(w, h);
-		this.bloomPass.resolution.set(w, h);
+		const boost = Math.min(Math.max(pr / Math.max(dpr, 0.5), 1), 2);
+		if (boost !== this.lineBoost) {
+			this.lineBoost = boost;
+			this.syncLinkOpacity();
+		}
+		this.syncComposer();
 		const physH = h * this.renderer.getPixelRatio();
 		this.pixelScale = physH / (2 * Math.tan(((this.camera.fov / 2) * Math.PI) / 180));
 		const u = this.nodeMaterial?.uniforms['uPixelScale'];
 		if (u) u.value = this.pixelScale;
 		this.clouds?.setPixelScale(this.pixelScale, 300 * this.renderer.getPixelRatio());
 		this.nebula?.setPixelScale(this.pixelScale, 1600 * this.renderer.getPixelRatio());
+		this.syncNodeLook();
+	}
+
+	/** Drawing-buffer pixel ratio actually in use (tier × governor scale). */
+	get pixelRatio(): number {
+		return this.renderer.getPixelRatio();
 	}
 
 	// ---------- 拾取与投影 ----------
@@ -1026,6 +1257,15 @@ export class AggregateRenderer {
 			this.ghostGeometry = null;
 			this.ghostMaterial = null;
 		}
+		if (this.hoverSegments) {
+			this.scene.remove(this.hoverSegments);
+			this.hoverGeometry?.dispose();
+			this.hoverMaterial?.dispose();
+			this.hoverSegments = null;
+			this.hoverGeometry = null;
+			this.hoverMaterial = null;
+			this.hoverLinks = [];
+		}
 		this.nodeGeometry?.dispose();
 		this.nodeMaterial?.dispose();
 		this.linkGeometry?.dispose();
@@ -1069,7 +1309,8 @@ export class AggregateRenderer {
 		this.bloomPass.dispose();
 		this.outputPass.dispose();
 		this.renderPass.dispose();
-		this.composer.dispose();
+		this.composer?.dispose();
+		this.composer = null;
 		this.renderer.dispose();
 		try {
 			this.renderer.forceContextLoss();

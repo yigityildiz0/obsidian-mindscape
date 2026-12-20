@@ -149,6 +149,59 @@ describe('WindowFrameLoop', () => {
 	});
 });
 
+describe('WindowFrameLoop render on demand', () => {
+	it('sleeping from inside a frame stops requesting frames; wake resumes with a fresh clock', () => {
+		const a = new FakeFrameWindow();
+		const frames: Array<[number, number | null]> = [];
+		let loop: WindowFrameLoop;
+		let sleepNext = false;
+		loop = new WindowFrameLoop((now, previous) => {
+			frames.push([now, previous]);
+			if (sleepNext) loop.sleep();
+		});
+		loop.setOwner(a);
+		a.fire(1, 100);
+		sleepNext = true;
+		a.fire(2, 116);
+		expect(loop.isSleeping).toBe(true);
+		expect(a.pendingIds).toEqual([]);
+		sleepNext = false;
+		loop.wake();
+		expect(a.pendingIds).toHaveLength(1);
+		a.fire(a.pendingIds[0]!, 5_000);
+		expect(frames.at(-1)).toEqual([5_000, null]); // the idle gap is not an animation step
+		loop.wake(); // already awake and scheduled: no duplicate request
+		expect(a.pendingIds).toHaveLength(1);
+	});
+
+	it('sleep from outside cancels the pending frame', () => {
+		const a = new FakeFrameWindow();
+		const loop = new WindowFrameLoop(() => {});
+		loop.setOwner(a);
+		loop.sleep();
+		expect(a.cancelled).toEqual([1]);
+		expect(a.pendingIds).toEqual([]);
+	});
+
+	it('a minimum interval skips display frames but keeps the last delivered timestamp', () => {
+		const a = new FakeFrameWindow();
+		const frames: Array<[number, number | null]> = [];
+		const loop = new WindowFrameLoop((now, previous) => frames.push([now, previous]));
+		loop.setOwner(a);
+		loop.setMinInterval(1000 / 30);
+		a.fire(1, 0);
+		a.fire(2, 16.7); // skipped (too soon), re-requested
+		a.fire(3, 33.4);
+		expect(frames).toEqual([
+			[0, null],
+			[33.4, 0],
+		]);
+		loop.setMinInterval(0);
+		a.fire(4, 50);
+		expect(frames.at(-1)).toEqual([50, 33.4]);
+	});
+});
+
 describe('WindowVisibilityBinding', () => {
 	it('resets visibility on rebind and ignores a stale old-window observer callback', () => {
 		const a = makeVisibilityWindow();

@@ -5,8 +5,8 @@ export interface LabelBox {
 	bottom: number;
 }
 
-/** 离散字号档位对应的 px（与 styles.css `.gx-label-t0`..`.gx-label-t4` 对齐，避免 JS 注入 fontSize） */
-export const ADAPTIVE_TIER_PX = [10, 11, 12.5, 14, 15] as const;
+/** 离散字号档位对应的 px（与 styles.css `.gx-label-t0`..`.gx-label-t4` 对齐，避免 JS 注入 fontSize）; 12 px floor for readability. */
+export const ADAPTIVE_TIER_PX = [12, 12.5, 13, 14, 15] as const;
 
 /** 每次 120ms 刷新最多扫描的候选节点数上限，防止 3k–10k 大库放大时主线程抖动 */
 export const MAX_ADAPTIVE_SCAN = 600;
@@ -51,14 +51,14 @@ export function estimateLabelWidth(name: string, fontSize = 11): number {
 }
 
 /** 估算单行标签在屏幕空间的包围盒（无须触发浏览器 layout 回流）。 */
-export function labelBox(name: string, x: number, y: number, fontSize = 11): LabelBox {
+export function labelBox(name: string, x: number, y: number, fontSize = 11, out?: LabelBox): LabelBox {
 	const width = estimateLabelWidth(name, fontSize);
-	return {
-		left: x - width / 2 - 4,
-		right: x + width / 2 + 4,
-		top: y - fontSize - 19,
-		bottom: y - 7,
-	};
+	const box = out ?? { left: 0, top: 0, right: 0, bottom: 0 };
+	box.left = x - width / 2 - 4;
+	box.right = x + width / 2 + 4;
+	box.top = y - fontSize - 19;
+	box.bottom = y - 7;
+	return box;
 }
 
 export function labelBoxesOverlap(a: LabelBox, b: LabelBox): boolean {

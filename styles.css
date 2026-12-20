@@ -1284,3 +1284,210 @@ button.gx-tag-chip.is-active {
 		transition: none;
 	}
 }
+
+/* ---------- Calm UI (1.1): readable type floor, roomier rows, gentle motion, light-theme contrast ---------- */
+
+/* Labels: 12 px floor, fade in when they appear, fade out when they yield to another label. */
+.gx-label {
+	font-size: 12px;
+	letter-spacing: 0.01em;
+	animation: gx-fade-in 220ms ease-out;
+	transition: opacity 180ms ease-out;
+}
+
+.gx-label-neighbor {
+	font-size: 12px;
+}
+
+.gx-label-hover {
+	font-size: 13.5px;
+}
+
+.gx-label-t0 { font-size: 12px; }
+.gx-label-t1 { font-size: 12.5px; }
+.gx-label-t2 { font-size: 13px; }
+.gx-label-t3 { font-size: 14px; }
+.gx-label-t4 { font-size: 15px; }
+
+/* Only the start value is given: the animation eases into whatever opacity the label holds. */
+@keyframes gx-fade-in {
+	from { opacity: 0; }
+}
+
+.gx-card {
+	animation: gx-fade-in 180ms ease-out;
+}
+
+/* Secondary text: a 12 px floor across panel, card, search, filters, nav and help (only glyphs like the caret stay smaller). */
+.galaxy-panel-stats,
+.galaxy-panel-section-title,
+.galaxy-panel-row button,
+.galaxy-panel-dev summary,
+.galaxy-panel-help,
+.gx-slider-value,
+.gx-card-meta,
+.gx-card-tag,
+.gx-card-stats,
+.gx-card-snippet,
+.gx-card-actions button,
+.gx-card-depth,
+.gx-card-depth-mini button,
+.gx-search-path,
+.gx-chip,
+.gx-chip-group-label,
+.gx-firstrun-hint,
+.gx-textlink,
+.gx-section > summary,
+.gx-zone-section > summary,
+.gx-zone-h,
+.gx-theme-select,
+.gx-lang-btn,
+.gx-preset-label,
+.gx-pcard-s,
+.gx-sec-badge,
+.gx-sec-restore,
+.gx-sub,
+.gx-nav-sub,
+.gx-adv-stats,
+.gx-play,
+.gx-seg button,
+.gx-folder,
+.gx-folder-count,
+.gx-folder-solo,
+.gx-tag-count,
+button.gx-tag-chip,
+.gx-filter-input,
+.gx-filter-clear,
+.gx-filter-none,
+.gx-filter-esc-t,
+.gx-help-lines {
+	font-size: 12px;
+}
+
+.gx-sub,
+.gx-nav-sub,
+.gx-adv-stats,
+.gx-filter-none,
+.gx-filter-esc-t,
+.gx-help-lines {
+	line-height: 1.45;
+}
+
+/* Pills stay compact at the larger size. */
+.gx-sec-badge {
+	padding: 0 6px;
+	line-height: 1.5;
+}
+
+/* Breathing room between rows; sliders keep a steady rhythm. */
+.galaxy-panel-row {
+	gap: 8px;
+}
+
+.gx-slider {
+	padding: 5px 0 3px;
+}
+
+.gx-section-body {
+	padding: 4px 0 6px;
+}
+
+/* Min/max hints only while the slider is in use: less static noise. */
+.gx-slider-bounds {
+	font-size: 12px;
+	opacity: 0;
+	transition: opacity 160ms ease-out;
+}
+
+.gx-slider:hover .gx-slider-bounds,
+.gx-slider:focus-within .gx-slider-bounds {
+	opacity: 0.5;
+}
+
+/* Quality: Auto on its own row, the four tiers in a 2 × 2 grid (fits long translations). */
+.gx-seg.gx-seg-quality {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 3px;
+}
+
+.gx-seg.gx-seg-quality button:first-child {
+	grid-column: 1 / -1;
+}
+
+.gx-seg button {
+	transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+
+.gx-quality-status {
+	margin-top: 8px;
+	font-size: 12px;
+	font-weight: 600;
+	color: #8ea6ff;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Light themes: muted greys tuned for paper backgrounds (WCAG AA for small text). */
+.gx-theme-light .gx-pcard-s,
+.gx-theme-light .gx-sub,
+.gx-theme-light .gx-nav-sub,
+.gx-theme-light .gx-adv-stats,
+.gx-theme-light .gx-preset-label,
+.gx-theme-light .gx-folder-count,
+.gx-theme-light .gx-zone-h,
+.gx-theme-light .gx-filter-esc-t {
+	color: rgba(52, 62, 82, 0.82);
+}
+
+.gx-theme-light .gx-pcard.is-active .gx-pcard-s {
+	color: #2c3a63;
+}
+
+.gx-theme-light .gx-sec-badge {
+	color: rgba(52, 62, 82, 0.85);
+	background: rgba(60, 70, 100, 0.1);
+}
+
+.gx-theme-light .gx-seg button {
+	color: rgba(45, 55, 75, 0.85);
+}
+
+.gx-theme-light .gx-seg button.is-on {
+	background: rgba(70, 95, 200, 0.18);
+	color: #1c2a5c;
+}
+
+.gx-theme-light .gx-quality-status {
+	color: #3047a8;
+}
+
+/* Navigation cluster help card: roomier lines, eased entrance. */
+.ms-nav-card {
+	line-height: 1.55;
+	animation: gx-card-rise 200ms ease-out;
+}
+
+.ms-nav-card-lines li + li {
+	margin-top: 3px;
+}
+
+@keyframes gx-card-rise {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.gx-label,
+	.gx-card,
+	.ms-nav-card {
+		animation: none;
+	}
+
+	.gx-label,
+	.gx-slider-bounds,
+	.gx-seg button {
+		transition: none;
+	}
+}

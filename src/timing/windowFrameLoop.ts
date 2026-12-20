@@ -17,6 +17,10 @@ export class WindowFrameLoop {
 	private previousNow: number | null = null;
 	private generation = 0;
 	private disposed = false;
+	/** Render on demand: no rAF is requested while asleep; wake() resumes on the next frame. */
+	private sleeping = false;
+	/** Frame cap: rAF ticks closer than this to the last delivered frame are skipped. */
+	private minIntervalMs = 0;
 
 	constructor(private onFrame: WindowFrameCallback) {}
 
@@ -26,7 +30,34 @@ export class WindowFrameLoop {
 		this.cancelScheduled();
 		this.owner = owner;
 		this.previousNow = null;
+		this.sleeping = false;
 		this.schedule();
+	}
+
+	get isSleeping(): boolean {
+		return this.sleeping;
+	}
+
+	/** Stop requesting frames after the current one (render on demand). */
+	sleep(): void {
+		if (this.disposed || this.sleeping) return;
+		this.sleeping = true;
+		this.cancelScheduled();
+	}
+
+	/** Resume after sleep(); the first frame after waking reports no previous timestamp. */
+	wake(): void {
+		if (this.disposed || !this.owner) return;
+		if (this.sleeping) {
+			this.sleeping = false;
+			this.previousNow = null;
+		}
+		this.schedule();
+	}
+
+	/** Deliver at most one frame per `ms` (0 = every display frame). */
+	setMinInterval(ms: number): void {
+		this.minIntervalMs = Number.isFinite(ms) && ms > 0 ? ms : 0;
 	}
 
 	/** 可见性暂停/恢复时丢弃跨暂停时段的 elapsed，下一帧从 0 重新计时。 */
@@ -36,7 +67,7 @@ export class WindowFrameLoop {
 
 	private schedule(): void {
 		const owner = this.owner;
-		if (this.disposed || !owner || this.frameId !== null) return;
+		if (this.disposed || this.sleeping || !owner || this.frameId !== null) return;
 		const generation = ++this.generation;
 		let frameId = 0;
 		frameId = owner.requestAnimationFrame((now) => {
@@ -49,6 +80,11 @@ export class WindowFrameLoop {
 			) return;
 
 			this.frameId = null;
+			// 1 ms slack: rAF timestamps jitter around the display period
+			if (this.minIntervalMs > 0 && this.previousNow !== null && now - this.previousNow < this.minIntervalMs - 1) {
+				this.schedule();
+				return;
+			}
 			const previousNow = this.previousNow;
 			this.previousNow = now;
 			this.onFrame(now, previousNow);

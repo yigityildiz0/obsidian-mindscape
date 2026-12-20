@@ -2,6 +2,23 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Quality tiers **Low, Balanced, High, Ultra** (plus Mobile). **Auto** (default) picks a start tier from the graphics card and adapts live: it lowers render resolution (100 → 85 → 70 %) before dropping a tier and climbs back only after a calm period. The panel shows the tier actually running.
+- Ultra: multisampled post chain (MSAA up to 8×, kept within a memory budget), supersampling up to 2× pixel ratio, denser starfield, finer link curves.
+- Softer node sprites (anti-aliased edge, soft halo, premultiplied alpha), hub cores lift into the bloom, wider and softer bloom falloff with the same total energy.
+- Links of the hovered note light up slightly.
+- Render on demand: a still, settled scene stops drawing entirely; background twinkle/drift alone runs at 30 fps on Low/Balanced.
+
+### Changed
+- Low renders straight to the canvas (no post chain, bloom, nebula or cluster clouds); Balanced uses half-resolution bloom and a pixel ratio of at most 1.5.
+- Labels: 12 px minimum, never overlap (lower-priority labels fade out), fewer labels on Low, gentle fade in/out; calmer panel spacing and type sizes, better contrast for preset subtitles and muted text on light themes; eased help card; reduced-motion skips the opening reveal.
+- A saved *Low* quality from 1.0 maps to *Balanced* (the closest match); *High*, *Mobile-sim* and *Auto* are unchanged.
+
+### Fixed
+- French, Japanese, Korean, Russian and Polish language choices now survive a restart.
+
 ## [1.0.0]
 
 First release of Mindscape, a fork of [Galaxy View](https://github.com/Longwind1984/galaxy-view) 0.7.0 by Rick (MIT).
