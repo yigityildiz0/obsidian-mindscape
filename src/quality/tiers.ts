@@ -248,10 +248,22 @@ export interface GovernorOptions {
 	settleMs?: number; // ignore samples right after a change (shader compile, resize)
 }
 
+/** Samples after a step-down's settle window before judging whether it helped. */
+const PROBE_SAMPLES = 20;
+/** A step-down must cut the smoothed frame time by at least this share to count as helping. */
+const PROBE_MIN_GAIN = 0.08;
+/** A learned floor expires after this long and is re-probed (the cap may have been lifted). */
+const FLOOR_TTL_MS = 120_000;
+
 /**
  * Hysteresis governor: lowers render scale (1 → 0.85 → 0.7) before dropping a tier,
  * steps down after ~1.5 s above the 20 ms budget, steps up only after a sustained calm period.
  * Each step-down that undoes a step-up doubles the calm period required next time.
+ *
+ * Every step-down is a probe: if the frame time does not drop, the GPU was not the limit
+ * (50 Hz display, power-saver or 30 fps cap, CPU-bound), so the step is undone and that frame
+ * time becomes the floor: budget = max(20, 1.25 × floor), calm = max(17.5, 1.05 × floor).
+ * The floor clears as soon as frames run clearly faster than it again, or after FLOOR_TTL_MS.
  */
 export class QualityGovernor {
 	tier: TierId;
@@ -263,6 +275,11 @@ export class QualityGovernor {
 	private lastChangeAt = -Infinity;
 	private lastStepUp = false;
 	private calmHold: number;
+	/** Frame time that cheaper rendering could not beat (refresh period / cap); 0 = unknown. */
+	private floorMs = 0;
+	private floorAt = 0;
+	private samplesSinceChange = 0;
+	private probe: { ema: number; tier: TierId; scaleIdx: number; calmHold: number; lastStepUp: boolean } | null = null;
 	private readonly o: Required<GovernorOptions>;
 	/** Manual quality: the governor never moves. */
 	enabled = true;
@@ -282,12 +299,23 @@ export class QualityGovernor {
 		return this.calmHold;
 	}
 
+	/** Current step-down threshold (raised above 20 ms on slower displays or capped frame rates). */
+	get budgetMs(): number {
+		return Math.max(this.o.budgetMs, this.floorMs * 1.25);
+	}
+
+	private get calmLimitMs(): number {
+		return Math.max(this.o.calmMs, this.floorMs * 1.05);
+	}
+
 	/** Restart measuring (after an idle period, a pause or a manual change). */
 	resetWindow(now: number): void {
 		this.ema = null;
 		this.overSince = null;
 		this.calmSince = null;
 		this.lastChangeAt = now;
+		this.samplesSinceChange = 0;
+		this.probe = null;
 	}
 
 	/** A gap in the sample stream (idle, capped or paused frames): hold timers restart, the average stays. */
@@ -301,11 +329,28 @@ export class QualityGovernor {
 		if (!this.enabled || !Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 250) return false;
 		if (now - this.lastChangeAt < this.o.settleMs) return false;
 		this.ema = this.ema === null ? frameMs : this.ema + (frameMs - this.ema) * 0.15;
-		if (this.ema > this.o.budgetMs) {
+		this.samplesSinceChange++;
+		if (this.floorMs > 0 && (this.ema < this.floorMs * 0.85 || now - this.floorAt > FLOOR_TTL_MS)) this.floorMs = 0; // cap lifted / re-probe
+		if (this.probe && this.samplesSinceChange >= PROBE_SAMPLES) {
+			const p = this.probe;
+			this.probe = null;
+			if (this.ema > p.ema * (1 - PROBE_MIN_GAIN)) {
+				// cheaper rendering did not help: undo the step, remember the floor
+				this.floorMs = Math.max(this.floorMs, Math.min(this.ema, p.ema));
+				this.floorAt = now;
+				this.tier = p.tier;
+				this.scaleIdx = p.scaleIdx;
+				this.calmHold = p.calmHold;
+				this.lastStepUp = p.lastStepUp;
+				this.resetWindow(now);
+				return true;
+			}
+		}
+		if (this.ema > this.budgetMs) {
 			this.calmSince = null;
 			this.overSince ??= now;
-			if (now - this.overSince >= this.o.overHoldMs) return this.stepDown(now);
-		} else if (this.ema < this.o.calmMs) {
+			if (!this.probe && now - this.overSince >= this.o.overHoldMs) return this.stepDown(now);
+		} else if (this.ema < this.calmLimitMs) {
 			this.overSince = null;
 			this.calmSince ??= now;
 			if (now - this.calmSince >= this.calmHold) return this.stepUp(now);
@@ -317,16 +362,18 @@ export class QualityGovernor {
 	}
 
 	private stepDown(now: number): boolean {
+		if (this.scaleIdx >= RENDER_SCALES.length - 1 && rank(this.tier) === 0) return false; // already at the bottom
+		const probe = { ema: this.ema ?? 0, tier: this.tier, scaleIdx: this.scaleIdx, calmHold: this.calmHold, lastStepUp: this.lastStepUp };
 		if (this.lastStepUp) this.calmHold = Math.min(this.calmHold * 2, this.o.maxCalmHoldMs);
 		this.lastStepUp = false;
 		this.resetWindow(now);
+		this.probe = probe;
 		if (this.scaleIdx < RENDER_SCALES.length - 1) {
 			this.scaleIdx++;
-			return true;
+		} else {
+			this.tier = TIER_LADDER[rank(this.tier) - 1] ?? this.tier;
+			this.scaleIdx = 0;
 		}
-		if (rank(this.tier) === 0) return false; // already at the bottom
-		this.tier = TIER_LADDER[rank(this.tier) - 1] ?? this.tier;
-		this.scaleIdx = 0;
 		return true;
 	}
 

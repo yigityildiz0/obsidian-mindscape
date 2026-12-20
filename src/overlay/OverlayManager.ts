@@ -18,6 +18,9 @@ import {
 
 /** Font sizes (px) of the fixed label kinds; keep in sync with styles.css. */
 const LABEL_PX = { hub: 12, neighbor: 12, hover: 13.5 } as const;
+/** A visible label keeps its place until another label overlaps it by more than this (px). */
+const LABEL_KEEP_MARGIN_X = 6;
+const LABEL_KEEP_MARGIN_Y = 3;
 
 export interface OverlayCallbacks {
 	openNote: (id: string) => void;
@@ -38,6 +41,11 @@ export class OverlayManager {
 	private hubEls: { index: number; el: HTMLElement; px: number }[] = [];
 	private labelPool: HTMLElement[] = [];
 	private neighborEls: { index: number; el: HTMLElement }[] = [];
+	/** Per-frame label boxes, reused (length reset each frame) so update() allocates nothing. */
+	private boxPool: LabelBox[] = [];
+	private boxCount = 0;
+	/** Last opacity written per label element: skip unchanged writes, and know who was visible. */
+	private opacityOf = new WeakMap<HTMLElement, string>();
 	private hoverEl: HTMLElement;
 	private hoverIndex = -1;
 	private card: HTMLElement;
@@ -346,38 +354,32 @@ export class OverlayManager {
 		this.refreshAdaptiveLabels(w, h, cameraDistance, now);
 		const far = this.graphRadius * 2.6;
 		const near = this.graphRadius * 1.2;
-		const occupied: LabelBox[] = [];
-		const claim = (index: number, x: number, y: number, px: number): boolean => {
-			const box = labelBox(this.data.nodes[index]?.name ?? '', x, y, px);
-			if (occupied.some((other) => labelBoxesOverlap(box, other))) return false;
-			occupied.push(box);
-			return true;
-		};
+		this.boxCount = 0;
 		if (this.hoverIndex >= 0) {
 			const p = this.renderer.projectNode(this.hoverIndex, w, h);
 			if (!p.behind) {
-				claim(this.hoverIndex, p.x, p.y, LABEL_PX.hover);
+				this.claim(this.hoverIndex, p.x, p.y, LABEL_PX.hover, false);
 				this.hoverEl.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 18).toFixed(1)}px, 0)`;
 			}
-			this.hoverEl.setCssProps({ opacity: p.behind ? '0' : '1' });
+			this.setOpacity(this.hoverEl, p.behind ? '0' : '1');
 		}
 		for (const { index, el } of this.neighborEls) {
 			const p = this.renderer.projectNode(index, w, h);
-			if (p.behind || index === this.hoverIndex || !claim(index, p.x, p.y, LABEL_PX.neighbor)) {
-				el.setCssProps({ opacity: '0' });
+			if (p.behind || index === this.hoverIndex || !this.claim(index, p.x, p.y, LABEL_PX.neighbor, this.wasShown(el))) {
+				this.setOpacity(el, '0');
 				continue;
 			}
-			el.setCssProps({ opacity: '0.88' });
+			this.setOpacity(el, '0.88');
 			el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 12).toFixed(1)}px, 0)`;
 		}
 		for (const { index, el, px } of this.hubEls) {
 			if (this.focusFilter && !this.focusFilter(index)) {
-				el.setCssProps({ opacity: '0' });
+				this.setOpacity(el, '0');
 				continue;
 			}
 			const p = this.renderer.projectNode(index, w, h);
 			if (p.behind || p.x < 0 || p.x > w || p.y < 0 || p.y > h) {
-				el.setCssProps({ opacity: '0' });
+				this.setOpacity(el, '0');
 				continue;
 			}
 			const dist = this.renderer.cameraDistanceTo(index);
@@ -387,8 +389,8 @@ export class OverlayManager {
 					: 0.82
 				: Math.min(Math.max((far - dist) / (far - near), 0), 1);
 			// near-invisible labels do not reserve space; overlapping ones yield to higher priority
-			const shown = a > 0.05 && index !== this.hoverIndex && claim(index, p.x, p.y, px);
-			el.setCssProps({ opacity: shown ? a.toFixed(2) : '0' });
+			const shown = a > 0.05 && index !== this.hoverIndex && this.claim(index, p.x, p.y, px, this.wasShown(el));
+			this.setOpacity(el, shown ? a.toFixed(2) : '0');
 			if (shown) el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 14).toFixed(1)}px, 0)`;
 		}
 		if (this.cardIndex >= 0 && !this.mobileCard && !this.cardPos) {
@@ -401,6 +403,35 @@ export class OverlayManager {
 				this.card.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
 			}
 		}
+	}
+
+	/**
+	 * Reserve a screen box for a label unless a higher-priority label already holds an overlapping one.
+	 * Hysteresis: a label that is already visible only yields once the overlap exceeds a few pixels,
+	 * so labels at the boundary do not flicker while the camera moves.
+	 */
+	private claim(index: number, x: number, y: number, px: number, wasShown: boolean): boolean {
+		const box = (this.boxPool[this.boxCount] ??= { left: 0, top: 0, right: 0, bottom: 0 });
+		labelBox(this.data.nodes[index]?.name ?? '', x, y, px, box);
+		const mx = wasShown ? LABEL_KEEP_MARGIN_X : 0;
+		const my = wasShown ? LABEL_KEEP_MARGIN_Y : 0;
+		for (let i = 0; i < this.boxCount; i++) {
+			const o = this.boxPool[i]!;
+			if (box.left + mx < o.right && box.right - mx > o.left && box.top + my < o.bottom && box.bottom - my > o.top) return false;
+		}
+		this.boxCount++;
+		return true;
+	}
+
+	private wasShown(el: HTMLElement): boolean {
+		const v = this.opacityOf.get(el);
+		return v !== undefined && v !== '0';
+	}
+
+	private setOpacity(el: HTMLElement, v: string): void {
+		if (this.opacityOf.get(el) === v) return;
+		this.opacityOf.set(el, v);
+		el.setCssProps({ opacity: v });
 	}
 
 	dispose(): void {

@@ -51,14 +51,14 @@ export function estimateLabelWidth(name: string, fontSize = 11): number {
 }
 
 /** 估算单行标签在屏幕空间的包围盒（无须触发浏览器 layout 回流）。 */
-export function labelBox(name: string, x: number, y: number, fontSize = 11): LabelBox {
+export function labelBox(name: string, x: number, y: number, fontSize = 11, out?: LabelBox): LabelBox {
 	const width = estimateLabelWidth(name, fontSize);
-	return {
-		left: x - width / 2 - 4,
-		right: x + width / 2 + 4,
-		top: y - fontSize - 19,
-		bottom: y - 7,
-	};
+	const box = out ?? { left: 0, top: 0, right: 0, bottom: 0 };
+	box.left = x - width / 2 - 4;
+	box.right = x + width / 2 + 4;
+	box.top = y - fontSize - 19;
+	box.bottom = y - 7;
+	return box;
 }
 
 export function labelBoxesOverlap(a: LabelBox, b: LabelBox): boolean {

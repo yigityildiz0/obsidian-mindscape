@@ -20,6 +20,7 @@ import {
 	msaaSamples,
 	pickAutoTier,
 	tierPixelRatio,
+	type TierId,
 } from '../src/quality/tiers';
 
 const desk = { devicePixelRatio: 1, viewportW: 1920, viewportH: 1080 };
@@ -102,24 +103,35 @@ describe('msaaSamples', () => {
 	});
 });
 
-/** Feeds a constant frame time for `ms` milliseconds at 60 Hz sampling; returns the new clock. */
-function run(g: QualityGovernor, t0: number, ms: number, frameMs: number): number {
+type Frame = number | ((g: QualityGovernor) => number);
+
+/**
+ * Feeds frames for `ms` milliseconds at 60 Hz sampling; returns the new clock. A number is a frame
+ * time that ignores quality (vsync / frame cap); a function models GPU cost per tier and scale.
+ */
+function run(g: QualityGovernor, t0: number, ms: number, frame: Frame): number {
 	let t = t0;
-	for (const end = t0 + ms; t < end; t += 16.7) g.sample(t, frameMs);
+	for (const end = t0 + ms; t < end; t += 16.7) g.sample(t, typeof frame === 'number' ? frame : frame(g));
 	return t;
+}
+
+/** GPU-bound frames on a 60 Hz display: cost scales with tier and pixel count (scale²). */
+function gpu(cost: Partial<Record<TierId, number>>): (g: QualityGovernor) => number {
+	return (g) => Math.max(16.7, (cost[g.tier] ?? 16.7) * g.renderScale ** 2);
 }
 
 describe('QualityGovernor', () => {
 	it('lowers render scale before dropping a tier, after ~1.5 s above budget', () => {
 		const g = new QualityGovernor('high', 'ultra');
-		let t = run(g, 0, 1000, 30); // settle window after construction is not active yet (no change happened)
+		const heavy = gpu({ high: 45, balanced: 18.5 }); // high: 45 → 32.5 → 22 ms; balanced sits in the band
+		let t = run(g, 0, 1000, heavy); // settle window after construction is not active yet (no change happened)
 		expect(g.renderScale).toBe(1);
-		t = run(g, t, 800, 30);
+		t = run(g, t, 800, heavy);
 		expect(g.renderScale).toBe(0.85);
 		expect(g.tier).toBe('high');
-		t = run(g, t, 2700, 30);
+		t = run(g, t, 2700, heavy);
 		expect(g.renderScale).toBe(0.7);
-		run(g, t, 2700, 30);
+		run(g, t, 2700, heavy);
 		expect(g.tier).toBe('balanced');
 		expect(g.renderScale).toBe(1);
 	});
@@ -133,7 +145,7 @@ describe('QualityGovernor', () => {
 
 	it('steps up only after a sustained calm period, scale first', () => {
 		const g = new QualityGovernor('high', 'ultra');
-		let t = run(g, 0, 3000, 30); // → 0.85
+		let t = run(g, 0, 3000, (q) => (q.renderScale === 1 ? 30 : 16.7)); // → 0.85
 		expect(g.renderScale).toBe(0.85);
 		t = run(g, t, 9000, 16.7);
 		expect(g.renderScale).toBe(0.85); // not yet: 10 s of calm required
@@ -148,9 +160,10 @@ describe('QualityGovernor', () => {
 		let t = run(g, 0, 12_000, 16.7);
 		expect(g.tier).toBe('high'); // probe up
 		expect(g.requiredCalmMs).toBe(10_000);
-		t = run(g, t, 4000, 30); // too slow on high → scale down = failed probe
+		const heavyHigh = gpu({ balanced: 16, high: 30 });
+		t = run(g, t, 4000, heavyHigh); // too slow on high → scale down = failed probe
 		expect(g.requiredCalmMs).toBe(20_000);
-		run(g, t, 4000, 30);
+		run(g, t, 4000, heavyHigh);
 		expect(g.requiredCalmMs).toBe(20_000); // further drops in the same slide do not double again
 	});
 
@@ -177,11 +190,33 @@ describe('QualityGovernor', () => {
 
 	it('stays inside floor and ceiling', () => {
 		const low = new QualityGovernor('low', 'balanced');
-		run(low, 0, 30_000, 60);
+		run(low, 0, 30_000, gpu({ low: 120, balanced: 240 }));
 		expect(low.tier).toBe('low');
 		expect(low.renderScale).toBe(0.7);
 		const top = new QualityGovernor('ultra', 'ultra');
 		run(top, 0, 60_000, 8);
 		expect(top.tier).toBe('ultra');
+	});
+
+	it('a capped frame rate (30 fps / power saver) is a floor, not a reason to walk down to Low', () => {
+		const g = new QualityGovernor('balanced', 'high');
+		let t = run(g, 0, 4000, 33.3); // step down to 0.85 is probed and undone: frames did not get faster
+		expect(g.renderScale).toBe(1);
+		expect(g.tier).toBe('balanced');
+		expect(g.budgetMs).toBeGreaterThan(40);
+		t = run(g, t, 60_000, 33.3);
+		expect(g.tier).not.toBe('low');
+		expect(g.renderScale).toBe(1);
+		// the cap lifts: the floor expires and is re-probed, a genuinely heavy tier steps down again
+		run(g, t, 150_000, gpu({ balanced: 16, high: 30 }));
+		expect(g.budgetMs).toBe(20);
+		expect(g.tier === 'balanced' || g.renderScale < 1).toBe(true);
+	});
+
+	it('a 50 Hz display (20 ms frames) does not drag the tier down', () => {
+		const g = new QualityGovernor('high', 'ultra');
+		// vsync just above 20 ms; only Ultra at full scale is genuinely GPU-bound
+		run(g, 0, 60_000, (q) => Math.max(20.4, q.tier === 'ultra' ? 26 * q.renderScale ** 2 : 12));
+		expect(['high', 'ultra']).toContain(g.tier);
 	});
 });

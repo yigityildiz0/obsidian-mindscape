@@ -35,7 +35,7 @@ import type { LangPref } from '../i18n';
 import { collectFrames, observeLongTasks, writeBenchResult, sleep } from '../bench/bench';
 import type { QualityTier, TierId } from '../quality/tiers';
 import { QualityGovernor, TIERS, pickAutoTier, probeGpu } from '../quality/tiers';
-import { demandIntervalMs, frameDemand } from '../timing/renderDemand';
+import { AMBIENT_CALM_AFTER_MS, demandIntervalMs, frameDemand, type FrameDemandInput } from '../timing/renderDemand';
 import { elapsedFrameSeconds, frameDeltaSeconds, progress01, safeFrameSeconds } from '../timing/frameClock';
 import { WindowFrameLoop } from '../timing/windowFrameLoop';
 import { WindowVisibilityBinding } from '../timing/windowVisibility';
@@ -98,6 +98,20 @@ export class GraphController {
 	private lastCamPos = new Vector3(Infinity, 0, 0);
 	private lastCamQuat = new Quaternion();
 	private idleSince: number | null = null;
+	/** Last input / wake-up; ambient-only frames slow down AMBIENT_CALM_AFTER_MS after it. */
+	private lastWakeAt = -Infinity;
+	private readonly demandInput: FrameDemandInput = {
+		layoutActive: false,
+		cameraMoving: false,
+		directorAnimating: false,
+		effectsAnimating: false,
+		pulsesAlive: false,
+		ambient: false,
+		reducedMotion: false,
+		bench: false,
+	};
+	/** Re-arms the devicePixelRatio media query on the view's current window. */
+	private armPixelRatioWatch: (() => void) | null = null;
 	private reducedMotion = false;
 	private disposed = false;
 	/** WebGL 上下文丢失时由视图重建（GalaxyView 注入） */
@@ -153,7 +167,8 @@ export class GraphController {
 		const container = this.contentEl.createDiv({ cls: 'galaxy-view-canvas' });
 		this.graphRadius = seedRadius(this.store.data.nodes.length) * 1.6;
 		const startTier = this.pickTier();
-		// canvas MSAA only pays off when the first frames go straight to the canvas (Low)
+		// canvas MSAA only when the first frames go straight to the canvas (Low); a later switch
+		// to Low on a context without it keeps AA through a multisampled composer target
 		const renderer = new AggregateRenderer(container, this.graphRadius, { antialias: !startTier.composer });
 		this.renderer = renderer;
 		this.applyColorFn();
@@ -179,6 +194,7 @@ export class GraphController {
 			pixelScale: () => renderer.pointPixelScale,
 		});
 		this.bindReducedMotion();
+		this.bindPixelRatioWatch();
 		this.buildNav();
 
 		this.overlay = new OverlayManager(this.contentEl, this.app, renderer, {
@@ -545,6 +561,8 @@ export class GraphController {
 	/** Wake the frame loop: input, setting/data change, pulse, resize. Cheap and idempotent. */
 	requestRender(): void {
 		this.idleSince = null;
+		this.lastWakeAt = performance.now();
+		this.frameLoop?.setMinInterval(0); // a capped ambient loop must answer input on the next frame
 		this.frameLoop?.wake();
 	}
 
@@ -587,16 +605,17 @@ export class GraphController {
 		}
 		const layoutActive = stepped || !this.layout.isSettled() || this.restartLayoutAfterReveal;
 		const effects = renderer.animating || this.shot !== null || this.maskEl !== null;
-		const demand = frameDemand({
-			layoutActive,
-			cameraMoving: this.cameraMoved(),
-			directorAnimating: (this.director?.animating ?? false) || (this.tour?.isRunning ?? false),
-			effectsAnimating: effects,
-			pulsesAlive: this.pulses?.alive ?? false,
-			ambient: renderer.ambientActive,
-			bench: this.benchMode || this.benchRunning,
-		});
-		const interval = demandIntervalMs(demand, this.tier.ambientFps);
+		const d = this.demandInput;
+		d.layoutActive = layoutActive;
+		d.cameraMoving = this.cameraMoved();
+		d.directorAnimating = (this.director?.animating ?? false) || (this.tour?.isRunning ?? false);
+		d.effectsAnimating = effects;
+		d.pulsesAlive = this.pulses?.alive ?? false;
+		d.ambient = renderer.ambientActive;
+		d.reducedMotion = this.reducedMotion;
+		d.bench = this.benchMode || this.benchRunning;
+		const demand = frameDemand(d);
+		const interval = demandIntervalMs(demand, this.tier.ambientFps, now - this.lastWakeAt >= AMBIENT_CALM_AFTER_MS);
 		loop.setMinInterval(interval);
 		this.sampleGovernor(now, previousNow, demand !== 'idle' && interval === 0 && !layoutActive && !effects && !this.benchRunning);
 		if (demand !== 'idle') {
@@ -1188,11 +1207,34 @@ export class GraphController {
 		const q = win.matchMedia('(prefers-reduced-motion: reduce)');
 		const apply = () => {
 			this.reducedMotion = q.matches;
+			if (this.renderer) this.renderer.reducedMotion = q.matches;
 			this.pulses?.setReducedMotion(q.matches);
+			this.requestRender();
 		};
 		apply();
 		q.addEventListener('change', apply);
 		this.disposeFns.push(() => q.removeEventListener('change', apply));
+	}
+
+	/** Moving the view to a monitor with another devicePixelRatio (no size change) re-renders at the new ratio. */
+	private bindPixelRatioWatch(): void {
+		let q: MediaQueryList | null = null;
+		const onChange = () => {
+			this.resize();
+			arm();
+		};
+		const arm = () => {
+			q?.removeEventListener('change', onChange);
+			const win = this.contentEl.ownerDocument.defaultView ?? window;
+			q = win.matchMedia(`(resolution: ${win.devicePixelRatio || 1}dppx)`);
+			q.addEventListener('change', onChange);
+		};
+		arm();
+		this.armPixelRatioWatch = arm;
+		this.disposeFns.push(() => {
+			q?.removeEventListener('change', onChange);
+			this.armPixelRatioWatch = null;
+		});
 	}
 
 	/** Node index for a vault path (lazy map, rebuilt after data changes). */
@@ -1255,6 +1297,7 @@ export class GraphController {
 			this.hudFrames = [];
 			this.governor?.interrupt();
 			this.governorSampling = false;
+			this.armPixelRatioWatch?.();
 		}
 		this.boundWin = win;
 		this.visibilityBinding?.bind(win, doc);

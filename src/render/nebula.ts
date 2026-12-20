@@ -62,7 +62,8 @@ void main() {
 
 const NEBULA_CENTERS = 6; // 云核数：图周围不同深度的几团
 const SPRITES_PER_CENTER = 24;
-const NEBULA_MAX = NEBULA_CENTERS * SPRITES_PER_CENTER;
+/** Ultra (scale > 1) adds fine wisps on top of the base clouds; room for up to 2× sprites. */
+const NEBULA_MAX = NEBULA_CENTERS * SPRITES_PER_CENTER * 2;
 
 /**
  * 星云（体积版，v0.4.1）：放弃 BackSide 球壳天幕（Rick 反馈「像球面裹在半空」），
@@ -118,8 +119,11 @@ export class NebulaDome {
 		const b = new Color(tintHexB);
 		const hsl = { h: 0, s: 0, l: 0 };
 		const c = new Color();
-		const centers = Math.max(2, Math.round(NEBULA_CENTERS * this.scale));
-		const per = Math.max(6, Math.round(SPRITES_PER_CENTER * this.scale));
+		// base layout depends only on min(scale, 1): High and Ultra share the same clouds
+		const base = Math.min(this.scale, 1);
+		const centers = Math.max(2, Math.round(NEBULA_CENTERS * base));
+		const per = Math.max(6, Math.round(SPRITES_PER_CENTER * base));
+		const cores: { x: number; y: number; z: number; spread: number; r: number; g: number; b: number }[] = [];
 		let p = 0;
 		for (let ci = 0; ci < centers && p < NEBULA_MAX; ci++) {
 			// 云核方向随机（各向），深度 0.7R..2.4R → 有的近有的远、包裹住图
@@ -134,6 +138,7 @@ export class NebulaDome {
 			c.copy(a).lerp(b, rand());
 			c.getHSL(hsl);
 			c.setHSL(hsl.h + (rand() - 0.5) * 0.05, Math.min(hsl.s * 0.85, 0.9), 0.16 + 0.08 * rand());
+			cores.push({ x: cx, y: cy, z: cz, spread, r: c.r, g: c.g, b: c.b });
 			for (let k = 0; k < per && p < NEBULA_MAX; k++) {
 				// 近似正态偏移（3 均匀和）→ 中心稠密、边缘稀薄
 				const gx = (rand() + rand() + rand() - 1.5) * spread;
@@ -149,6 +154,22 @@ export class NebulaDome {
 				col[p * 3] = c.r * j;
 				col[p * 3 + 1] = c.g * j;
 				col[p * 3 + 2] = c.b * j;
+				p++;
+			}
+		}
+		// Ultra: small, dim wisps around each core (own seed, so the base clouds never move)
+		const wisps = Math.round(per * Math.max(this.scale - 1, 0) * 2);
+		const rand2 = rng(0x51ed);
+		for (const core of cores) {
+			for (let k = 0; k < wisps && p < NEBULA_MAX; k++) {
+				pos[p * 3] = core.x + (rand2() + rand2() + rand2() - 1.5) * core.spread * 0.8;
+				pos[p * 3 + 1] = core.y + (rand2() + rand2() + rand2() - 1.5) * core.spread * 0.64;
+				pos[p * 3 + 2] = core.z + (rand2() + rand2() + rand2() - 1.5) * core.spread * 0.8;
+				size[p] = R * (0.18 + 0.22 * rand2());
+				const j = 0.45 + 0.25 * rand2(); // dim: adds texture, not brightness
+				col[p * 3] = core.r * j;
+				col[p * 3 + 1] = core.g * j;
+				col[p * 3 + 2] = core.b * j;
 				p++;
 			}
 		}
