@@ -1,7 +1,7 @@
 {
 	"id": "mindscape",
 	"name": "Mindscape",
-	"version": "1.1.0",
+	"version": "1.1.1",
 	"minAppVersion": "1.8.7",
 	"description": "Explore your vault as a cinematic 3D mindscape with graph-style controls, brain and galaxy layouts, live AI agent pulses and 12 languages.",
 	"author": "Yiğit Yıldız",

@@ -697,7 +697,8 @@ export class GraphController {
 		this.applySettings(); // 含 setStarfieldEnabled
 		this.applyPreset(); // surface tokens (paper / ink / space)
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
-		if (theme) this.applyColorTheme(theme); // 套用并持久化配色
+		// Imported per-note colors win: a preset must not repaint them with a palette.
+		if (theme && this.settings.colorTheme !== 'imported') this.applyColorTheme(theme); // 套用并持久化配色
 		this.layout.updateParams(toLayoutParams(this.settings.physics));
 		this.wasSettled = false;
 		if (p.frameElevDeg !== undefined) this.director?.setFramingElev(p.frameElevDeg, p.frameSide);
@@ -810,7 +811,7 @@ export class GraphController {
 		} else {
 			Object.assign(this.settings.look, p.look);
 			const theme = COLOR_THEMES.find((t) => t.id === p.theme);
-			if (theme) this.applyColorTheme(theme);
+			if (theme && this.settings.colorTheme !== 'imported') this.applyColorTheme(theme);
 		}
 		this.applySettings();
 		if (group === 'physics') {

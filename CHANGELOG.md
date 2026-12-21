@@ -2,6 +2,11 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-22
+
+### Fixed
+- Presets no longer repaint notes when per-note colors were imported: the imported colors stay, the rest of the preset still applies.
+
 ## [1.1.0] - 2026-12-20
 
 ### Added
