@@ -58,6 +58,16 @@ export type VisualPreset = 'deep-space' | 'adaptive';
 export type Surface = 'space' | 'paper' | 'ink';
 export const SURFACES: readonly Surface[] = ['space', 'paper', 'ink'];
 
+/** Motion preference: follow the operating system, or decide here. */
+export type MotionPref = 'auto' | 'reduced' | 'full';
+export const MOTION_PREFS: readonly MotionPref[] = ['auto', 'reduced', 'full'];
+
+/** Where a note opens from the 3D view (Obsidian pane types). */
+export type OpenIn = 'tab' | 'split' | 'window';
+export const OPEN_IN: readonly OpenIn[] = ['tab', 'split', 'window'];
+
+export const LABEL_SCALE = { min: 0.8, max: 1.6, step: 0.1 } as const;
+
 export interface TourSettings {
 	speed: number; // 漫游/连接两篇的飞行速度倍率
 }
@@ -123,6 +133,14 @@ export interface GalaxySettings {
 	tour: TourSettings;
 	/** 从 .obsidian/graph.json 一次性导入的 2D 配色（可在面板重新导入） */
 	colorGroups: import('./settings/graphJsonImport').ColorGroup[];
+	motion: MotionPref;
+	/** Lights along the links of the selected note. */
+	linkFlow: boolean;
+	openIn: OpenIn;
+	/** The camera follows the note that is opened elsewhere in Obsidian. */
+	followActive: boolean;
+	/** Multiplier for the note names in the 3D view. */
+	labelScale: number;
 	/** 沉降坐标缓存：暖启动用（id → [x,y,z]） */
 	positionCache: Record<string, [number, number, number]>;
 }
@@ -166,6 +184,11 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	selectionDepth: 1,
 	tour: { speed: 1 },
 	colorGroups: [],
+	motion: 'auto',
+	linkFlow: true,
+	openIn: 'tab',
+	followActive: false,
+	labelScale: 1,
 	positionCache: {},
 };
 
@@ -252,7 +275,7 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 		),
 		hiddenFolders: Array.isArray((sv as Record<string, unknown>)['hiddenFolders'])
 			? ((sv as Record<string, unknown>)['hiddenFolders'] as unknown[]).filter((x): x is string => typeof x === 'string')
-			: d.hiddenFolders,
+			: [...d.hiddenFolders],
 		filterQuery:
 			typeof (sv as Record<string, unknown>)['filterQuery'] === 'string'
 				? ((sv as Record<string, unknown>)['filterQuery'] as string)
@@ -314,11 +337,30 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 						typeof (g as { color?: unknown })?.color === 'string',
 				)
 			: [],
+		motion: MOTION_PREFS.includes(sv.motion as MotionPref) ? (sv.motion as MotionPref) : d.motion,
+		linkFlow: typeof sv.linkFlow === 'boolean' ? sv.linkFlow : d.linkFlow,
+		openIn: OPEN_IN.includes(sv.openIn as OpenIn) ? (sv.openIn as OpenIn) : d.openIn,
+		followActive: typeof sv.followActive === 'boolean' ? sv.followActive : d.followActive,
+		labelScale: Math.min(Math.max(num(sv.labelScale, d.labelScale), LABEL_SCALE.min), LABEL_SCALE.max),
 		positionCache:
 			sv.positionCache && typeof sv.positionCache === 'object'
 				? (sv.positionCache as Record<string, [number, number, number]>)
 				: {},
 	};
+}
+
+/**
+ * "Reset all": every option back to its default. Kept: things the user made (presets), the language,
+ * what was already shown once, and the warm-start positions.
+ */
+export function resetSettings(s: GalaxySettings): GalaxySettings {
+	return mergeSettings({
+		language: s.language,
+		customPresets: s.customPresets,
+		positionCache: s.positionCache,
+		galaxyImportOffered: s.galaxyImportOffered,
+		hintsSeen: s.hintsSeen,
+	});
 }
 
 /** 视图通过它拿设置与持久化（避免与 main.ts 循环依赖） */

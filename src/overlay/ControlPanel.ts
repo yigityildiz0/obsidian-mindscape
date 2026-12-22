@@ -134,6 +134,9 @@ export class ControlPanel {
 	private filterAllBtn: HTMLElement | null = null;
 	private folderHost: HTMLElement | null = null;
 	private helpEl: HTMLElement | null = null;
+	private collapseBtn: HTMLButtonElement;
+	private docked = false;
+	private wideOpen = true;
 	private cb: ControlPanelCallbacks;
 
 	constructor(
@@ -159,15 +162,12 @@ export class ControlPanel {
 		const collapseBtn = header.createEl('button', { cls: 'gx-ico galaxy-panel-collapse', text: '−', attr: { 'aria-label': t('panel.toggle') } });
 		const body = this.root.createDiv({ cls: 'galaxy-panel-body' });
 		this.body = body;
-		if (Platform.isMobile) {
-			body.addClass('is-hidden');
-			collapseBtn.setText('+');
-		}
+		this.collapseBtn = collapseBtn;
 		collapseBtn.addEventListener('click', () => {
-			const hidden = body.hasClass('is-hidden');
-			body.toggleClass('is-hidden', !hidden);
-			collapseBtn.setText(hidden ? '−' : '+');
+			this.setOpen(!this.isOpen);
+			this.wideOpen = this.isOpen || this.docked;
 		});
+		this.setOpen(!Platform.isMobile);
 		helpBtn.addEventListener('click', () => this.toggleHelp(header));
 
 		const s = this.settings;
@@ -868,6 +868,28 @@ export class ControlPanel {
 			menu.addItem((i) => i.setTitle(l.name).setChecked(this.settings.language === l.code).onClick(() => cb.onLanguage(l.code)));
 		}
 		menu.showAtMouseEvent(e);
+	}
+
+	get isOpen(): boolean {
+		return !this.body.hasClass('is-hidden');
+	}
+
+	get width(): number {
+		return this.root.offsetWidth;
+	}
+
+	setOpen(open: boolean): void {
+		this.body.toggleClass('is-hidden', !open);
+		this.collapseBtn.setText(open ? '−' : '+');
+		this.collapseBtn.setAttribute('aria-expanded', String(open));
+		this.root.parentElement?.toggleClass('gx-panel-open', open);
+	}
+
+	/** A docked pane starts with the panel folded; back in a wide pane it opens again unless the user folded it there. */
+	setDocked(docked: boolean): void {
+		if (this.docked === docked) return;
+		this.docked = docked;
+		this.setOpen(!docked && this.wideOpen);
 	}
 
 	setPanelTheme(cls: 'gx-theme-dark' | 'gx-theme-light'): void {

@@ -1,6 +1,7 @@
-import { forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d';
+import { forceLink, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d';
 import type { SimLink, SimNode, Simulation } from 'd3-force-3d';
 import type { LayoutParams } from '../types';
+import { CHARGE_DISTANCE_MAX, forceCharge, type ChargeForce } from './chargeForce';
 import { cortexRadius, forceCortex, forceRadialCore, forceSpiral } from './galaxyForces';
 
 /**
@@ -62,7 +63,7 @@ function linkStrengthFn(mult: number): (link: SimLink<WNode>) => number {
 
 function applyParams(params: LayoutParams): void {
 	if (!sim) return;
-	(sim.force('charge') as import('d3-force-3d').ManyBodyForce<WNode> | undefined)?.strength(params.charge);
+	(sim.force('charge') as ChargeForce | undefined)?.strength(params.charge);
 	const link = sim.force('link') as import('d3-force-3d').LinkForce<WNode> | undefined;
 	link?.distance(params.linkDistance);
 	link?.strength(linkStrengthFn(params.linkStrength));
@@ -138,7 +139,7 @@ ctx.onmessage = (e: MessageEvent) => {
 				.alphaDecay(1 - Math.pow(0.001, 1 / 300))
 				.velocityDecay(msg.params.velocityDecay)
 				.force('link', forceLink<WNode>(links).distance(msg.params.linkDistance).strength(linkStrengthFn(msg.params.linkStrength)))
-				.force('charge', forceManyBody<WNode>().strength(msg.params.charge).distanceMax(800))
+				.force('charge', forceCharge(msg.params.charge, CHARGE_DISTANCE_MAX))
 				.force('x', forceX<WNode>(0).strength(msg.params.centerPull))
 				.force('y', forceY<WNode>(0).strength(msg.params.centerPull + msg.params.flatten))
 				.force('z', forceZ<WNode>(0).strength(msg.params.centerPull))

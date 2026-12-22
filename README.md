@@ -30,6 +30,13 @@ flowchart LR
   <sub><a href="docs/assets/demo.mp4">Full-quality video (MP4)</a></sub>
 </p>
 
+<p align="center">
+  <img src="docs/assets/view.png" alt="Mindscape with a selected note: labels point at the twelve looks, the folder filter, the light running along the links, the note card and the navigation buttons" width="100%" /><br/>
+  <sub>Select a note and its neighborhood lights up. All notes in the pictures are invented.</sub>
+</p>
+
+> **New in 1.2.0:** editing notes no longer restarts the layout, large vaults settle about three times faster, light runs along the links of the selected note, the settings page is grouped with a reset button per option, and panel, card and help never cover each other in a narrow pane. [All changes](CHANGELOG.md)
+
 ## What it does
 
 | | |
@@ -182,6 +189,7 @@ Mindscape works fully without Agent Pulse; you just see no pulses.
 
 ### Also in the view
 
+- **Light along links**: small lights run from the linking note to the linked one while a note is selected. Off at Low quality and with reduced motion.
 - **Focus card**: select a note to dim everything beyond its 1st or 2nd link neighbors and open a card with backlinks, outgoing links, a short excerpt and an *Open note* button.
 - **Guided navigation**: *Wander* roams past notable and long-unseen notes, *Connect two* flies the shortest link path between two notes, search flies to any note.
 - **Filter**: click a folder in the legend to hide it, hover for *only*, or use a name query (`file:`, `path:`, `-term`, quoted phrases).
@@ -190,10 +198,6 @@ Mindscape works fully without Agent Pulse; you just see no pulses.
 - **Quality tiers**: Auto, Low, Balanced, High, Ultra (plus Mobile-sim). Auto picks a tier for your graphics card, then trades resolution first and quality second to stay smooth; still scenes stop rendering.
 - **Visual mode**: always-dark deep space, or *Match theme* for light Obsidian themes.
 - **Languages**: English, 中文, Deutsch, Italiano, Español, Português, Türkçe, Français, 日本語, 한국어, Русский, Polski. Auto follows Obsidian.
-
-<p align="center">
-  <img src="docs/assets/turkish.png" alt="Mindscape with the Turkish interface" width="62%" />
-</p>
 
 ## Technical reference
 
@@ -228,24 +232,56 @@ Modifier keys are read live, so you can press `Shift` or `Alt` in the middle of 
 |---|---|
 | Open Mindscape | Opens the view (the brain icon in the ribbon does the same) |
 | Search notes and fly there | Opens search; Enter flies to the note |
+| Show the active note in Mindscape | Opens the view if needed and flies to the note you are editing |
 | Start / stop tour | Auto-tour through the vault |
 
 ### Settings
 
 Everyday tuning (bloom, physics, appearance, backdrop, cruise, tour, filter, tags, presets) lives in the floating panel inside the view. Lasting preferences are in **Settings, Mindscape**:
 
-| Setting | Notes |
-|---|---|
-| Language | Auto or one of 12 |
-| Rendering quality | Auto, Low, Balanced, High, Ultra, Mobile-sim |
-| Visual mode | Deep space, or Match theme |
-| Show orphan notes, unresolved links, suggested links, starfield | Toggles |
-| Zoom-aware node labels | Larger hubs first, smaller notes as you zoom in |
-| Control scheme | Graph style, or Orbit first |
-| Orbit after clicking a note | Slow circle after the fly-in |
-| Idle cruise | Off by default for new installs |
-| Import Galaxy View settings | Only shown when Galaxy View settings exist |
-| Reset all | Keeps language and the position cache |
+| Group | Setting | What it does |
+|---|---|---|
+| General | Language | Auto (follows Obsidian) or one of 12 |
+| | Open notes in | New tab, split view or new window |
+| | Follow the active note | The camera flies to the note you open elsewhere. Off by default |
+| Display | Visual mode | Deep space, or match the Obsidian theme |
+| | Starfield, zoom-aware labels | Toggles |
+| | Label size | 80 to 160 % |
+| Quality and motion | Rendering quality | Auto, Low, Balanced, High, Ultra, Mobile-sim |
+| | Motion | System, Reduced or Full. Reduced stops drifting, twinkling and idle cruise |
+| | Light along links | The flow effect on the selected note |
+| Graph contents | Orphan notes, unresolved links, tags, suggested links | Toggles |
+| Controls | Control scheme, orbit after a click, idle cruise | Idle cruise is off by default |
+| Import and reset | Import Galaxy View settings | Only shown when they exist |
+| | Reset all | Asks for a second click. Keeps your saved presets and the language |
+
+A changed option shows a small arrow that puts just that option back to its default.
+
+<p align="center">
+  <img src="docs/assets/settings.png" alt="The Mindscape settings page: grouped options, each with a short description and a reset arrow on changed ones" width="62%" />
+</p>
+
+### Narrow panes and phones
+
+When there is no room for everything, Mindscape shows one thing at a time: the panel folds, the note card becomes a sheet at the bottom and the buttons move up.
+
+<p align="center">
+  <img src="docs/assets/narrow.png" alt="Three narrow panes: the plain view, a selected note with its card at the bottom, and the open panel" width="82%" />
+</p>
+
+### Performance
+
+Median of three runs of the release build in Chrome with an RTX 5070, High quality, 1600 x 900, invented vaults.
+
+| | 336 notes, 1.1.1 | 336 notes, 1.2.0 | 5,000 notes, 1.1.1 | 5,000 notes, 1.2.0 |
+|---|---|---|---|---|
+| Opening the view | 163 ms | 103 ms | 175 ms | 165 ms |
+| Layout settles (in a worker) | 0.58 s | 0.11 s | 14.1 s | 4.8 s |
+| Layout work caused by 5 edits | 2.1 s | 0 | 14.2 s | 0 |
+| Script time per frame, note selected | 0.80 ms | 0.93 ms | 0.84 ms | 1.04 ms |
+| JavaScript memory | 12.4 MB | 12.0 MB | 35.6 MB | 35.8 MB |
+
+The extra 0.1 to 0.2 ms per frame is the light along the links.
 
 ### Public API
 
@@ -293,9 +329,22 @@ npm test        # vitest
 
 The release build lands in `dist/` (`main.js`, `manifest.json`, `styles.css`). Developer-only benchmark commands are stripped from it.
 
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| The view is empty | An empty vault says so. If a filter hides everything, clear it in the panel |
+| "The 3D view could not start" | The graphics driver refused WebGL. Turn on **Settings, Appearance, Hardware acceleration**, restart Obsidian, then press **Try again** |
+| It is slow or the fan runs | Set **Rendering quality** to Low or Balanced, and **Motion** to Reduced |
+| A note is missing | Check **Show orphan notes** and the folder filter. Phones show the 1,500 most-linked notes |
+| The view went black after sleep | It recovers by itself within a few seconds; if not, click the message in the view |
+| The colors differ from the core graph | Use **Import 2D colors** in the panel |
+
+Still stuck? [Open an issue](https://github.com/yigityildiz0/obsidian-mindscape/issues) with your Obsidian version, system and graphics card.
+
 ## Privacy and security
 
-Mindscape makes **no network requests** and sends **no telemetry**. The only thing that leaves Obsidian is a link you click yourself (the *Related projects* rows in settings open GitHub in your browser).
+Mindscape is free, needs **no account**, shows **no ads**, makes **no network requests** and sends **no telemetry**. The only thing that leaves Obsidian is a link you click yourself (the *Related projects* rows in settings open GitHub in your browser).
 
 | | What | When |
 |---|---|---|
@@ -309,6 +358,10 @@ Mindscape makes **no network requests** and sends **no telemetry**. The only thi
 
 Mindscape never edits, creates or deletes your notes. Note contents are not stored anywhere except the short excerpt held in memory while a card is open. Agent Pulse events carry paths and lane labels, never file contents.
 
+## Updating
+
+Tell your AI assistant **“update”**: the plugin's `main.js` starts with a link to [UPDATE.md](UPDATE.md), which gives it the repository, your version and the safe steps.
+
 ## Credits and license
 
 Mindscape is **based on [Galaxy View](https://github.com/Longwind1984/galaxy-view) by Rick (Longwind1984), MIT**. The rendering engine, layout, Tag Lens, Canvas support and the original eight presets are his work. This fork adds the controls, presets, languages, API and agent integration listed above. Thank you, Rick.
@@ -320,6 +373,7 @@ Mindscape is maintained by [Yiğit Yıldız](https://github.com/yigityildiz0). L
 - **[Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse)**: watch AI coding agents read and write your vault live, with a floating monitor and graph animations.
 - **[Orkestra](https://github.com/yigityildiz0/orkestra)**: a Claude Code skill that routes sub-agent work across Claude, Codex, Gemini and free models.
 - **[Galaxy View](https://github.com/Longwind1984/galaxy-view)**: the project Mindscape is based on.
+- **[AvenoxBeyin](https://github.com/avenoxai/avenoxbeyin)** by Avenox (MIT): shared local memory for AI agents on top of an Obsidian vault. An independent project; its author is not affiliated with Mindscape and has not endorsed it. Mindscape contains no code from it.
 
 ---
 
@@ -333,13 +387,20 @@ Mindscape is maintained by [Yiğit Yıldız](https://github.com/yigityildiz0). L
 
 Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dönüşür. Kamera, çekirdek Graf görünümünden bildiğin gibi davranır: sürükleyerek kaydır, tekerlekle imlece doğru yaklaş. Bir yerleşim seç (klasörlerin lob olduğu bir beyin, spiral bir gökada, sade açık bir sayfa). İsteğe bağlı [Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse) eklentisiyle yapay zekâ ajanlarının notları okuyup yazarken bağlantılar boyunca akan ışığı da izleyebilirsin.
 
+<p align="center">
+  <img src="docs/assets/turkish.png" alt="Türkçe arayüzde seçili bir not: on iki görünüm, klasör filtresi, bağlantılarda akan ışık, not kartı ve gezinme düğmeleri işaretli" width="100%" /><br/>
+  <sub>Bir not seçince çevresi aydınlanır. Görsellerdeki bütün notlar uydurmadır.</sub>
+</p>
+
+> **1.2.0 ile gelenler:** Not düzenlemek yerleşimi artık baştan başlatmıyor, büyük kasalar yaklaşık üç kat hızlı oturuyor, seçili notun bağlantılarında ışık akıyor. Ayar sayfası gruplandı, her seçeneğe varsayılana dönüş düğmesi geldi. Dar bölmede panel, kart ve yardım birbirinin üstüne binmiyor. [Bütün değişiklikler](CHANGELOG.md)
+
 ## Ne yapar?
 
 | | |
 |---|---|
 | **Kasanın tamamını 3D gör** | Notlar düğüm, bağlantılar kıvrımlı iplik olur; klasörler renk alır. Markdown notları ve `.canvas` tuvalleri desteklenir. |
 | **Çekirdek graf gibi gez** | Sol tuşla kaydır, tekerlekle imlece doğru yaklaş, sağ tuşla döndür. Köşede yakınlaştırma, sıfırlama ve yardım düğmeleri bulunur. İstersen döndürme öncelikli düzene geçersin. |
-| **On iki ön ayar** | Yeni: Cortex, Synapse, Paper, Ink. Galaxy View'dan: Galaxy, Spiral, Orbits, Deep Field, Nebula, Minimal, Fireworks, Supernova. Üzerine gelince önizler, tıklayınca uygular; kendi ayarını da kaydedebilirsin. |
+| **On iki ön ayar** | Yeni: Korteks, Sinaps, Kâğıt, Mürekkep. Galaxy View'dan: Galaksi, Sarmal, Yörüngeler, Derin uzay, Bulutsu, Sade, Havai fişek, Süpernova. Üzerine gelince önizler, tıklayınca uygular; kendi ayarını da kaydedebilirsin. |
 | **Ajanları iş başında izle** | Agent Pulse açıkken ajanın okuduğu ya da yazdığı her dosya yanar. Ajan başına bir renk, bağlantılar boyunca kayan kuyruklu yıldızlar, halkalar, haleler, ısı parıltısı. |
 | **İçinde uç** | Düğüme tıklayıp uç, aramayla atla, otomatik tura (Dolaş) çık ya da iki not seçip aralarındaki en kısa bağlantı yolunda uç. |
 | **Yerel ve gizli** | Ağ isteği yok, telemetri yok. Ayrıntı: [Gizlilik ve güvenlik](#gizlilik-ve-güvenlik). |
@@ -455,11 +516,11 @@ Geri kalan her şey (toplu GPU çizimi, Web Worker yerleşimi, Tag Lens, Canvas 
 
 | Ön ayar | Görünüm |
 |---|---|
-| **Cortex** (yeni) | İki yarım küre, klasörler lob olur, yumuşak parlama. *Beyin biçimi* kaydırıcısı ekler |
-| **Synapse** (yeni) | Koyu sahne, ince parlak bağlantılar, ajan nabızları için tasarlandı |
-| **Paper** (yeni) | Açık sayfa, mürekkep düğümler, parlama yok |
-| **Ink** (yeni) | Tek renkli, Obsidian temanı izler |
-| Galaxy, Spiral, Orbits, Deep Field, Nebula, Minimal, Fireworks, Supernova | Galaxy View'dan. Kendi ayarlarını **Ön ayarlarım** altında saklarsın |
+| **Korteks** (yeni) | İki yarım küre, klasörler lob olur, yumuşak parlama. *Beyin biçimi* kaydırıcısı ekler |
+| **Sinaps** (yeni) | Koyu sahne, ince parlak bağlantılar, ajan nabızları için tasarlandı |
+| **Kâğıt** (yeni) | Açık sayfa, mürekkep düğümler, parlama yok |
+| **Mürekkep** (yeni) | Tek renkli, Obsidian temanı izler |
+| Galaksi, Sarmal, Yörüngeler, Derin uzay, Bulutsu, Sade, Havai fişek, Süpernova | Galaxy View'dan. Kendi ayarlarını **Ön ayarlarım** altında saklarsın |
 
 ### Ajan nabızları
 
@@ -469,6 +530,7 @@ Mindscape, Agent Pulse olmadan da tam çalışır; yalnızca nabız görmezsin.
 
 ### Görünümde ayrıca
 
+- **Bağlarda akan ışık**: not seçiliyken bağ veren nottan bağ alan nota doğru küçük ışıklar akar. Düşük kalitede ve azaltılmış harekette kapalıdır.
 - **Odak kartı**: bir nota tıklayınca birinci ya da ikinci derece komşuları dışındaki her şey kararır; geri bağlantıları, giden bağlantıları, kısa bir alıntıyı ve *Notu aç* düğmesini içeren bir kart açılır.
 - **Rehberli gezinme**: *Dolaş* dikkat çeken ve uzun süredir görülmeyen notların yanından geçer, *İki notu bağla* iki not arasındaki en kısa bağlantı yolunda uçurur, arama seni istediğin nota götürür.
 - **Filtre**: göstergedeki bir klasöre tıklayınca gizlenir, üzerine gelince *yalnız* seçeneği çıkar; ad sorgusu da kullanılabilir (`file:`, `path:`, `-terim`, tırnaklı ifadeler).
@@ -477,10 +539,6 @@ Mindscape, Agent Pulse olmadan da tam çalışır; yalnızca nabız görmezsin.
 - **Kalite kademeleri**: Otomatik, Düşük, Dengeli, Yüksek, En yüksek (ve Mobil benzetimi). Otomatik, ekran kartına göre bir kademe seçer; akıcılık için önce çözünürlüğü, sonra kaliteyi ayarlar. Sahne durunca çizim de durur.
 - **Görsel mod**: hep koyu derin uzay ya da açık Obsidian temaları için *Temaya uy*.
 - **Diller**: English, 中文, Deutsch, Italiano, Español, Português, Türkçe, Français, 日本語, 한국어, Русский, Polski. Otomatik seçenek Obsidian'ın dilini izler.
-
-<p align="center">
-  <img src="docs/assets/turkish.png" alt="Türkçe arayüzlü Mindscape" width="62%" />
-</p>
 
 ## Teknik başvuru
 
@@ -515,6 +573,7 @@ Değiştirici tuşlar anlık okunur; sürüklerken ortada `Shift` ya da `Alt`'a 
 |---|---|
 | Mindscape'i aç | Görünümü açar (sol şeritteki beyin simgesi de aynı işi görür) |
 | Not ara ve oraya uç | Aramayı açar; Enter seni notun yanına uçurur |
+| Etkin notu Mindscape'te göster | Gerekirse görünümü açar, düzenlediğin nota uçar |
 | Turu başlat / durdur | Kasada otomatik tur başlatır ya da durdurur |
 
 Komut adları arayüz diline göre yerelleşir.
@@ -523,18 +582,49 @@ Komut adları arayüz diline göre yerelleşir.
 
 Günlük ince ayarlar (parlama, fizik, görünüm, arka plan, gezinti, tur, filtre, etiketler, ön ayarlar) görünümün içindeki yüzen panelde durur. Kalıcı tercihler **Ayarlar, Mindscape** altındadır:
 
-| Ayar | Not |
-|---|---|
-| Dil | Otomatik ya da 12 dilden biri |
-| İşleme kalitesi | Otomatik, Düşük, Dengeli, Yüksek, En yüksek, Mobil benzetimi |
-| Görsel mod | Derin uzay ya da Temaya uy |
-| Yetim notlar, çözümsüz bağlantılar, önerilen bağlantılar, yıldız alanı | Aç/kapa düğmeleri |
-| Yakınlaştırmaya duyarlı etiketler | Önce büyük merkezler, yaklaştıkça küçük notlar |
-| Kontrol düzeni | Graf tarzı ya da Önce döndürme |
-| Tıklanan notun çevresinde dön | Uçuş bitince yavaş bir tur |
-| Boşta gezinti | Yeni kurulumlarda varsayılan kapalı |
-| Galaxy View ayarlarını içe aktar | Yalnızca Galaxy View ayarları varsa görünür |
-| Tüm Mindscape ayarlarını sıfırla | Dili ve konum önbelleğini korur |
+| Grup | Ayar | Ne yapar? |
+|---|---|---|
+| Genel | Dil | Otomatik (Obsidian'ı izler) ya da 12 dilden biri |
+| | Notların açılacağı yer | Yeni sekme, bölünmüş görünüm ya da yeni pencere |
+| | Etkin notu izle | Başka yerde açtığın nota kamera uçar. Varsayılan kapalı |
+| Görünüm | Görsel mod | Derin uzay ya da Obsidian temasına uyum |
+| | Yıldız alanı, yakınlaştırmaya duyarlı etiketler | Aç/kapa düğmeleri |
+| | Etiket boyutu | %80 ile %160 arası |
+| Kalite ve hareket | İşleme kalitesi | Otomatik, Düşük, Dengeli, Yüksek, En yüksek, Mobil benzetimi |
+| | Hareket | Sistem, Azaltılmış ya da Tam. Azaltılmış; süzülmeyi, yıldız kırpışmasını ve boşta gezinmeyi durdurur |
+| | Bağlarda akan ışık | Seçili nottaki akış efekti |
+| Grafın içeriği | Yetim notlar, çözümsüz bağlantılar, etiketler, önerilen bağlantılar | Aç/kapa düğmeleri |
+| Kontroller | Kontrol düzeni, tıklayınca çevresinde dönme, boşta gezinti | Boşta gezinti varsayılan kapalı |
+| İçe aktarma ve sıfırlama | Galaxy View ayarlarını içe aktar | Yalnızca o ayarlar varsa görünür |
+| | Tümünü sıfırla | İkinci bir tıklama ister. Kayıtlı ön ayarların ve dilin kalır |
+
+Değiştirdiğin seçeneğin yanında küçük bir ok belirir; yalnız o seçeneği varsayılana döndürür.
+
+<p align="center">
+  <img src="docs/assets/settings-tr.png" alt="Mindscape ayar sayfası: gruplanmış seçenekler, kısa açıklamalar, değişen seçenekte geri dönüş oku" width="62%" />
+</p>
+
+### Dar bölme ve telefon
+
+Her şeye yer kalmayınca Mindscape aynı anda tek şey gösterir: panel katlanır, not kartı alta iner, düğmeler yukarı çıkar.
+
+<p align="center">
+  <img src="docs/assets/narrow.png" alt="Yan yana üç dar bölme: yalın görünüm, kartı altta duran seçili not ve açık panel" width="82%" />
+</p>
+
+### Başarım
+
+Sürüm derlemesinin üç ölçümünün ortancası: Chrome, RTX 5070, Yüksek kalite, 1600 x 900, uydurma kasalar.
+
+| | 336 not, 1.1.1 | 336 not, 1.2.0 | 5.000 not, 1.1.1 | 5.000 not, 1.2.0 |
+|---|---|---|---|---|
+| Görünümün açılması | 163 ms | 103 ms | 175 ms | 165 ms |
+| Yerleşimin oturması (ayrı iş parçacığında) | 0,58 sn | 0,11 sn | 14,1 sn | 4,8 sn |
+| 5 düzenlemenin yol açtığı yerleşim işi | 2,1 sn | 0 | 14,2 sn | 0 |
+| Not seçiliyken kare başına betik süresi | 0,80 ms | 0,93 ms | 0,84 ms | 1,04 ms |
+| JavaScript belleği | 12,4 MB | 12,0 MB | 35,6 MB | 35,8 MB |
+
+Kare başına 0,1-0,2 ms'lik fark, bağlarda akan ışıktan gelir.
 
 ### Herkese açık API
 
@@ -564,9 +654,22 @@ npm test        # vitest
 
 Sürüm derlemesi `dist/` içine çıkar (`main.js`, `manifest.json`, `styles.css`). Yalnızca geliştiriciye özel ölçüm komutları sürüm derlemesinden çıkarılır.
 
+## Sorun giderme
+
+| Sorun | Çözüm |
+|---|---|
+| Görünüm boş | Boş kasada bunu söyleyen bir yazı çıkar. Her şeyi bir filtre gizliyorsa panelden temizle |
+| "3B görünüm başlatılamadı" | Ekran kartı sürücüsü WebGL'i açmadı. **Ayarlar, Görünüm** altında donanım hızlandırmayı aç, Obsidian'ı yeniden başlat, sonra **Yeniden dene** düğmesine bas |
+| Yavaş ya da fan çalışıyor | **İşleme kalitesi**ni Düşük ya da Dengeli, **Hareket**i Azaltılmış yap |
+| Bir not görünmüyor | **Yetim notları göster** ayarına ve klasör filtresine bak. Telefonda en çok bağlantısı olan 1.500 not gösterilir |
+| Uykudan sonra görünüm karardı | Birkaç saniyede kendiliğinden düzelir; düzelmezse görünümdeki iletiye tıkla |
+| Renkler çekirdek graftan farklı | Panelde **2D renkleri içe aktar**'ı kullan |
+
+Çözülmediyse Obsidian sürümünü, sistemini ve ekran kartını yazıp [sorun bildir](https://github.com/yigityildiz0/obsidian-mindscape/issues).
+
 ## Gizlilik ve güvenlik
 
-Mindscape **hiç ağ isteği yapmaz** ve **telemetri göndermez**. Obsidian'dan dışarı yalnızca senin tıkladığın bağlantı çıkar (ayarlardaki *İlgili projeler* satırları GitHub'ı tarayıcında açar).
+Mindscape ücretsizdir, **hesap istemez**, **reklam göstermez**, **hiç ağ isteği yapmaz** ve **telemetri göndermez**. Obsidian'dan dışarı yalnızca senin tıkladığın bağlantı çıkar (ayarlardaki *İlgili projeler* satırları GitHub'ı tarayıcında açar).
 
 | | Ne | Ne zaman |
 |---|---|---|
@@ -580,6 +683,10 @@ Mindscape **hiç ağ isteği yapmaz** ve **telemetri göndermez**. Obsidian'dan 
 
 Mindscape notlarını hiçbir zaman düzenlemez, oluşturmaz ya da silmez. Not içeriği, kart açıkken bellekte tutulan kısa alıntı dışında hiçbir yere kaydedilmez. Agent Pulse olayları yol ve şerit etiketi taşır, dosya içeriği taşımaz.
 
+## Güncelleme
+
+Yapay zekâ asistanına **“güncelle”** demek yeterli: eklentinin `main.js` dosyasının başında adresi duran [UPDATE.md](UPDATE.md) ona depoyu, kurulu sürümü ve güvenli adımları söyler.
+
 ## Katkı verenler ve lisans
 
 Mindscape, **[Galaxy View](https://github.com/Longwind1984/galaxy-view) eklentisine dayanır (yazar: Rick, Longwind1984; MIT)**. Çizim motoru, yerleşim, Tag Lens, Canvas desteği ve ilk sekiz ön ayar onun emeğidir. Bu çatal; yukarıda sayılan kontrolleri, ön ayarları, dilleri, API'yi ve ajan entegrasyonunu ekler. Teşekkürler Rick.
@@ -591,3 +698,4 @@ Mindscape'i [Yiğit Yıldız](https://github.com/yigityildiz0) sürdürüyor. [M
 - **[Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse)**: yapay zekâ kodlama ajanlarının kasanı okuyup yazmasını, yüzen bir izleyici ve graf animasyonlarıyla canlı izle.
 - **[Orkestra](https://github.com/yigityildiz0/orkestra)**: alt ajan işini Claude, Codex, Gemini ve ücretsiz modeller arasında yönlendiren bir Claude Code becerisi.
 - **[Galaxy View](https://github.com/Longwind1984/galaxy-view)**: Mindscape'in dayandığı proje.
+- **[AvenoxBeyin](https://github.com/avenoxai/avenoxbeyin)** (Avenox, MIT): yapay zekâ ajanlarına Obsidian kasası üstünde ortak yerel hafıza. Bağımsız bir projedir; sahibinin Mindscape ile bağlantısı ya da onayı yoktur. Mindscape'te o projeden kod bulunmaz.

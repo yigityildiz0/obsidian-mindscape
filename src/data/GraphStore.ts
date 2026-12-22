@@ -20,6 +20,15 @@ export interface GhostLink {
 }
 
 /**
+ * What a rebuild changed: `structure` = nodes or links (new layout needed), `attributes` = only sizes or tags,
+ * `ghosts` = only the suggested links that float over the graph.
+ */
+export type GraphChange = 'structure' | 'attributes' | 'ghosts';
+
+/** A new note starts this far from its linked neighbours: close, but never on the same spot. */
+const NEIGHBOUR_SEED_OFFSET = 24;
+
+/**
  * 唯一读 metadataCache 的模块。
  * 持有 GraphData + 坐标数组；重建时按 id 保留旧坐标（身份保持合并），
  * 布局只需低温重热，星系不爆炸。
@@ -46,7 +55,7 @@ export class GraphStore extends Component {
 	folders: { folder: string; count: number }[] = [];
 	private nodeCap: number | null = null;
 	private linkCap: number | null = null;
-	private onChanged: (() => void) | null = null;
+	private onChanged: ((kind: GraphChange) => void) | null = null;
 
 	/** 幽灵边：未确认数据不移动星系——虚线浮在既有结构之上本身就是「这里缺一条链接」的视觉论证 */
 	ghostLinks: GhostLink[] = [];
@@ -58,6 +67,14 @@ export class GraphStore extends Component {
 	private dirtyCanvasPaths = new Set<string>();
 	private structuralCanvasPaths = new Set<string>();
 	private active = false;
+	/** New path → path at the last rebuild, collected from rename events. */
+	private pendingRenames = new Map<string, string>();
+	/** Path before → after the last structural rebuild (see currentId). */
+	private lastRenames = new Map<string, string>();
+	/** While held (hidden view, option batch) rebuilds are only remembered and run once afterwards. */
+	private holds = 0;
+	private suspended = false;
+	private rebuildPending = false;
 
 	constructor(private app: App) {
 		super();
@@ -71,7 +88,7 @@ export class GraphStore extends Component {
 		showTagHubs: boolean,
 		tagHubLimit: number,
 		filter: { hiddenFolders: string[]; query: string },
-		onChanged: () => void,
+		onChanged: (kind: GraphChange) => void,
 	): void {
 		this.includeUnresolved = includeUnresolved;
 		this.includeOrphans = includeOrphans;
@@ -119,6 +136,9 @@ export class GraphStore extends Component {
 				else canvases.forEach((child) => markCanvasDirty(child.path, true));
 				return;
 			}
+			const origin = this.pendingRenames.get(oldPath) ?? oldPath;
+			this.pendingRenames.delete(oldPath);
+			this.pendingRenames.set(file.path, origin);
 			const wasCanvas = isCanvasPath(oldPath);
 			const isCanvas = isCanvasFile(file);
 			if (wasCanvas && isCanvas) {
@@ -140,6 +160,35 @@ export class GraphStore extends Component {
 			else if (isCanvasFile(file) || isCanvasPath(file.path)) this.canvasLinks.remove(file.path);
 			if (file instanceof TFolder || isCanvasPath(file.path) || isMarkdownPath(file.path)) rebuildSoon();
 		}));
+	}
+
+	/** Hidden views keep the graph as it is and catch up with one rebuild when they are shown again. */
+	setSuspended(on: boolean): void {
+		if (on === this.suspended) return;
+		this.suspended = on;
+		if (on) this.holds++;
+		else this.release();
+	}
+
+	/** Run several option setters with at most one rebuild at the end. */
+	batch(fn: () => void): void {
+		this.holds++;
+		try {
+			fn();
+		} finally {
+			this.release();
+		}
+	}
+
+	private release(): void {
+		this.holds--;
+		if (this.holds > 0 || !this.rebuildPending) return;
+		this.rebuild(true);
+	}
+
+	/** Id of a node after the last rebuild; differs from `id` only when the note was renamed. */
+	currentId(id: string): string {
+		return this.lastRenames.get(id) ?? id;
 	}
 
 	async ensureCacheReady(): Promise<void> {
@@ -263,7 +312,7 @@ export class GraphStore extends Component {
 		if (v === this.showGhostEdges) return;
 		this.showGhostEdges = v;
 		this.resolveGhost();
-		this.onChanged?.();
+		this.onChanged?.('ghosts');
 	}
 
 	/** 路径 → 当前节点下标；任一端不在图中的边丢弃 */
@@ -289,14 +338,22 @@ export class GraphStore extends Component {
 		const raw = (await readGhostEdges(this.app)) ?? [];
 		const key = JSON.stringify(raw);
 		if (key === this.ghostKey) return;
+		if (!this.active) return;
 		this.ghostKey = key;
 		this.ghostRaw = raw;
+		const had = this.ghostLinks.length > 0;
 		this.resolveGhost();
-		this.onChanged?.();
+		if (had || this.ghostLinks.length > 0) this.onChanged?.('ghosts');
 	}
 
 	/** preservePositions=false 用于基准（全新确定性种子 → 完整冷布局） */
 	rebuild(preservePositions: boolean): void {
+		if (!this.active) return;
+		if (preservePositions && this.holds > 0) {
+			this.rebuildPending = true;
+			return;
+		}
+		this.rebuildPending = false;
 		const withTags = this.includeTags || this.includeColorTags; // 仅开启标签或 2D 颜色组含 tag: 时才读 cache
 		const all = selectGraphFiles(this.app.vault.getFiles());
 		this.folders = folderStats(all); // 图例：全量算，不受过滤影响（否则 chip 数字会互相跳）
@@ -325,20 +382,36 @@ export class GraphStore extends Component {
 			linkCap: this.linkCap,
 		});
 
+		// Obsidian reports `resolved` after every edit. Most edits do not touch the graph: no new layout, no new buffers.
+		if (preservePositions && sameStructure(this.data, next)) {
+			this.pendingRenames.clear();
+			const changed = !sameAttributes(this.data, next);
+			// keep the link order the adjacency and the render buffers were built with
+			this.data = { nodes: next.nodes, links: this.data.links };
+			if (changed) this.onChanged?.('attributes');
+			void this.refreshGhost();
+			return;
+		}
+
 		const oldIndexById = new Map<string, number>();
 		if (preservePositions) {
 			this.data.nodes.forEach((n, i) => oldIndexById.set(n.id, i));
 		}
+		const renames = this.pendingRenames;
+		this.pendingRenames = new Map();
+		this.lastRenames = new Map([...renames].map(([to, from]) => [from, to]));
 		const oldPositions = this.positions;
 
 		const radius = seedRadius(next.nodes.length);
 		const positions = new Float32Array(next.nodes.length * 3);
+		const placed = new Uint8Array(next.nodes.length);
 		next.nodes.forEach((n, i) => {
-			const oi = oldIndexById.get(n.id);
+			const oi = oldIndexById.get(n.id) ?? oldIndexById.get(renames.get(n.id) ?? '');
 			if (oi !== undefined && oi * 3 + 2 < oldPositions.length) {
 				positions[i * 3] = oldPositions[oi * 3] ?? 0;
 				positions[i * 3 + 1] = oldPositions[oi * 3 + 1] ?? 0;
 				positions[i * 3 + 2] = oldPositions[oi * 3 + 2] ?? 0;
+				placed[i] = 1;
 			} else {
 				const [x, y, z] = seedPosition(n.id, radius);
 				positions[i * 3] = x;
@@ -346,12 +419,14 @@ export class GraphStore extends Component {
 				positions[i * 3 + 2] = z;
 			}
 		});
+		const adjacency = buildAdjacency(next); // 派生数据，键于新（可能重排）索引
+		if (oldIndexById.size > 0) seedNearNeighbours(positions, placed, adjacency, radius);
 
 		this.data = next;
 		this.positions = positions;
-		this.adjacency = buildAdjacency(next); // 派生数据，键于新（可能重排）索引
+		this.adjacency = adjacency;
 		this.resolveGhost(); // 幽灵边随索引重排重新解析（用缓存的 ghostRaw，同步）
-		this.onChanged?.();
+		this.onChanged?.('structure');
 		void this.refreshGhost(); // 顺带异步重读文件：接受建议→真实链接落盘→重建时虚线自然消失
 	}
 }
@@ -382,4 +457,41 @@ function sameQuery(a: FilterQuery, b: FilterQuery): boolean {
 		if (!x || !y || x.field !== y.field || x.value !== y.value || x.negate !== y.negate) return false;
 	}
 	return true;
+}
+
+/** Same nodes in the same order and the same set of links (their order inside a note does not matter). */
+function sameStructure(a: GraphData, b: GraphData): boolean {
+	const n = a.nodes.length;
+	if (n !== b.nodes.length || a.links.length !== b.links.length) return false;
+	for (let i = 0; i < n; i++) if (a.nodes[i]?.id !== b.nodes[i]?.id) return false;
+	const keys = (d: GraphData) => Float64Array.from(d.links, (l) => l.source * n + l.target).sort();
+	const ka = keys(a);
+	const kb = keys(b);
+	return ka.every((k, i) => k === kb[i]);
+}
+
+/** Node values that change without moving anything. Degrees follow from the links. */
+function sameAttributes(a: GraphData, b: GraphData): boolean {
+	return a.nodes.every((n, i) => {
+		const m = b.nodes[i];
+		return !!m && n.fileSize === m.fileSize && n.tags.length === m.tags.length && n.tags.every((tag, k) => tag === m.tags[k]);
+	});
+}
+
+/** Move new notes next to the centre of their already placed neighbours; the hash seed keeps them apart. */
+function seedNearNeighbours(positions: Float32Array, placed: Uint8Array, adjacency: Adjacency, radius: number): void {
+	const k = NEIGHBOUR_SEED_OFFSET / Math.max(radius, 1);
+	for (let i = 0; i < placed.length; i++) {
+		if (placed[i]) continue;
+		let count = 0;
+		const sum = [0, 0, 0];
+		for (let e = adjacency.offset[i] ?? 0; e < (adjacency.offset[i + 1] ?? 0); e++) {
+			const j = adjacency.neighbor[e] ?? -1;
+			if (!placed[j]) continue;
+			count++;
+			for (let c = 0; c < 3; c++) sum[c]! += positions[j * 3 + c] ?? 0;
+		}
+		if (count === 0) continue;
+		for (let c = 0; c < 3; c++) positions[i * 3 + c] = sum[c]! / count + (positions[i * 3 + c] ?? 0) * k;
+	}
 }

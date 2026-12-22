@@ -31,4 +31,9 @@ export default defineConfig(
 		},
 	},
 	...obsidianmd.configs.recommended,
+	{
+		// tests run in Node: there is no window whose timers could be used
+		files: ['tests/**/*.ts'],
+		rules: { 'obsidianmd/prefer-window-timers': 'off' },
+	},
 );

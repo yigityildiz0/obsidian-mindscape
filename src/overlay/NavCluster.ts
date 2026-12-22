@@ -22,6 +22,8 @@ export interface NavClusterCallbacks {
 	onZoomOut(): void;
 	onHome(): void;
 	/** The first-run card was dismissed (persist hintsSeen). */
+	/** The cluster changed its size. */
+	onLayout: () => void;
 	onHintSeen(): void;
 }
 
@@ -78,13 +80,25 @@ export class NavCluster {
 		const list = card.createEl('ul', { cls: 'ms-nav-card-lines' });
 		for (const key of helpLines(scheme)) list.createEl('li', { text: t(key) });
 		this.card = card;
+		this.syncOpen();
 		this.helpBtn.setAttribute('aria-expanded', 'true');
 	}
 
-	private closeCard(): void {
+	/** Lets the other overlays make room for the help card. */
+	private syncOpen(): void {
+		this.root.parentElement?.toggleClass('gx-help-open', this.card !== null);
+		this.cb.onLayout();
+	}
+
+	get width(): number {
+		return this.root.offsetWidth;
+	}
+
+	closeCard(): void {
 		if (!this.card) return;
 		this.card.remove();
 		this.card = null;
+		this.syncOpen();
 		this.helpBtn.setAttribute('aria-expanded', 'false');
 		this.cb.onHintSeen();
 	}
@@ -98,6 +112,7 @@ export class NavCluster {
 	}
 
 	dispose(): void {
+		this.root.parentElement?.removeClass('gx-help-open');
 		this.root.remove();
 		this.card = null;
 	}

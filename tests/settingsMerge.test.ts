@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, QUALITY_SCHEMA, mergeSettings, migrateQuality } from '../src/settings';
+import { DEFAULT_SETTINGS, QUALITY_SCHEMA, mergeSettings, migrateQuality, resetSettings } from '../src/settings';
 
 describe('mergeSettings v0.4 兼容（曲线 + 深空背景）', () => {
 	it('空存档 → 新默认（银河预设含曲线与背景层）', () => {
@@ -207,5 +207,30 @@ describe('mergeSettings: quality tiers (1.1)', () => {
 	it('all 12 UI languages survive a restart', () => {
 		for (const lang of ['fr', 'ja', 'ko', 'ru', 'pl', 'tr', 'zh']) expect(mergeSettings({ language: lang }).language).toBe(lang);
 		expect(mergeSettings({ language: 'xx' }).language).toBe('auto');
+	});
+});
+
+describe('1.2 options', () => {
+	it('defaults keep the 1.1 behaviour and bad values fall back', () => {
+		const s = mergeSettings({ motion: 'wild', openIn: 'current', labelScale: 99, linkFlow: 'yes', followActive: 1 });
+		expect([s.motion, s.openIn, s.labelScale, s.linkFlow, s.followActive]).toEqual(['auto', 'tab', 1.6, true, false]);
+		const kept = mergeSettings({ motion: 'reduced', openIn: 'split', labelScale: 1.2, linkFlow: false, followActive: true });
+		expect([kept.motion, kept.openIn, kept.labelScale, kept.linkFlow, kept.followActive]).toEqual(['reduced', 'split', 1.2, false, true]);
+	});
+
+	it('never hands out arrays or objects that belong to the defaults', () => {
+		const s = mergeSettings({});
+		for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+			if (value !== null && typeof value === 'object') expect(s[key as keyof typeof s], key).not.toBe(value);
+		}
+	});
+
+	it('reset keeps the presets the user saved and the language', () => {
+		const mine = { id: 'custom-1', name: 'Mine', nameEn: 'Mine', bloom: {}, physics: {}, look: {}, space: {} };
+		const s = mergeSettings({ language: 'tr', customPresets: [mine], showStarfield: false, physics: { repel: 900 }, filterQuery: 'x' });
+		const r = resetSettings(s);
+		expect(r.customPresets).toHaveLength(1);
+		expect(r.language).toBe('tr');
+		expect([r.showStarfield, r.physics.repel, r.filterQuery]).toEqual([true, DEFAULT_SETTINGS.physics.repel, '']);
 	});
 });

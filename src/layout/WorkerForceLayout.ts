@@ -19,6 +19,9 @@ interface TickMsg {
 export class WorkerForceLayout implements LayoutEngine {
 	positions: Float32Array = new Float32Array(0);
 
+	/** The worker could not run (blocked blob URL, script error): the caller switches to the main thread. */
+	onError: (() => void) | null = null;
+
 	private worker: Worker | null = null;
 	private url = '';
 	private dirty = false;
@@ -47,6 +50,12 @@ export class WorkerForceLayout implements LayoutEngine {
 			this.dirty = true;
 			// 归还 buffer（transferable 乒乓）
 			this.worker?.postMessage({ type: 'buffer', buffer: m.buffer }, [m.buffer]);
+		};
+
+		this.worker.onerror = (e) => {
+			e.preventDefault();
+			this.dispose();
+			this.onError?.();
 		};
 
 		const n = data.nodes.length;
@@ -104,6 +113,7 @@ export class WorkerForceLayout implements LayoutEngine {
 	private disposeWorker(): void {
 		if (this.worker) {
 			this.worker.onmessage = null;
+			this.worker.onerror = null;
 			this.worker.terminate();
 		}
 		this.worker = null;

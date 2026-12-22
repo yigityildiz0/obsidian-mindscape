@@ -2,6 +2,39 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-22
+
+### Added
+- Light along links: small lights run along the links of the selected note, from the linking note to the linked one. Off at Low quality and with reduced motion; can be switched off.
+- Settings page in groups. Every option has a short description and, once changed, an arrow back to its default. On Obsidian 1.13 and newer the options also appear in the settings search.
+- New options: *Open notes in* (tab, split, window), *Follow the active note*, *Label size*, *Motion* (System, Reduced, Full), *Light along links*.
+- Command *Show the active note in Mindscape*.
+- Messages for an empty vault and for a filter that hides everything; an error screen with *Try again* when the 3D view cannot start.
+- `UPDATE.md`: the repository, this version and the safe update steps, for you and for an AI assistant you ask to update the plugin. The header of `main.js` links to it, and releases also carry `mindscape.zip` with the three plugin files and `UPDATE.md`.
+- README: troubleshooting, measured performance, new annotated pictures.
+
+### Changed
+- The repulsion part of the layout runs on flat arrays instead of nested objects. The result matches the previous one to rounding; 5,000 notes settle in 4.8 s instead of 14.1 s, 336 notes in 0.11 s instead of 0.58 s.
+- In a narrow pane or on a phone one overlay shows at a time: the panel folds, the note card docks at the bottom, the buttons move to the top.
+- Resetting all settings asks for a second click and keeps your saved presets.
+
+### Fixed
+- Editing a note restarted the whole layout, dropped the selection and moved the camera target, even when no link had changed.
+- The first opening of a vault showed only the middle of the graph; once the layout has settled, the camera now frames all of it.
+- Renamed notes jumped to a new place; new notes appeared far from the notes they link to.
+- Deleting or filtering another note could move the selection to a different note.
+- Commands run right after start acted on a view that was not ready.
+- Part of the graph was hidden behind the open panel; the camera now centers the graph in the free space beside it, and narrow panes show its full width.
+- Scroll bars could appear around the 3D view and stay there after the pane was resized.
+- The note card could sit under the panel, under the help card or partly outside a narrow pane.
+- The date on the note card was in English in every language except Chinese.
+- Long section titles, badges and preset names were cut off in several languages.
+- The 1st / 2nd switch on the note card was unreadable on light themes.
+- A broken entry in the position cache could spoil the whole layout.
+- If the layout worker cannot start, the layout now runs on the main thread instead of never settling.
+- Idle cruise kept moving with reduced motion.
+- Settings changed through Obsidian Sync were ignored until a restart.
+
 ## [1.1.1] - 2026-12-22
 
 ### Fixed

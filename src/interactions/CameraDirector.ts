@@ -81,6 +81,8 @@ export class CameraDirector {
 	cruiseSpeed = 1;
 	/** 巡游进行中：即便用户关了巡航，也强制环绕（每腿飞达后有明显运动） */
 	tourActive = false;
+	/** Set by the view (setting + operating system); null = ask the operating system. */
+	reducedMotion: boolean | null = null;
 	/** 初始/回总览取景仰角（度）：盘类预设俯视看臂（~50°），默认 18° */
 	private framingElevDeg = 18;
 	private framingSide = 0.35;
@@ -175,8 +177,13 @@ export class CameraDirector {
 	 * The director will move the camera on its own (render on demand must keep frames coming):
 	 * a tween or path, held fly keys, or cruise / tour / focus orbit (running or waiting to resume).
 	 */
+	/** The camera moves on its own. Reduced motion keeps only the tour, which the user starts explicitly. */
+	private get drifting(): boolean {
+		return this.tourActive || (this.reducedMotion !== true && (this.cruiseEnabled || this.focusOrbitActive));
+	}
+
 	get animating(): boolean {
-		return this.path !== null || this.tween !== null || this.pressed.size > 0 || this.cruiseEnabled || this.tourActive || this.focusOrbitActive;
+		return this.path !== null || this.tween !== null || this.pressed.size > 0 || this.drifting;
 	}
 
 	/** 是否正在跑一段巡游路径（TourDirector 据此决定何时发下一腿） */
@@ -362,6 +369,9 @@ export class CameraDirector {
 	}
 
 	/** 初始机位：绕节点云实际质心 center、按实际半径 fitRadius 取全局视角 */
+	/** Share of the pane width the panel and the buttons leave free. */
+	visibleShare = 1;
+
 	setInitialFraming(center: Vector3, fitRadius: number): void {
 		this.camera.position.copy(this.framingPosition(center, fitRadius));
 		this.controls.target.copy(center);
@@ -379,8 +389,10 @@ export class CameraDirector {
 	 * 真正的全局视角，随不同 vault 规模/预设铺展自适应（取代旧的「种子半径 ×3」固定倍率+盯原点）。
 	 */
 	private framingPosition(center: Vector3, fitRadius: number): Vector3 {
-		const vfov = (this.camera.fov * Math.PI) / 180;
-		const dist = (Math.max(fitRadius, 1) / Math.sin(vfov / 2)) * FRAMING_MARGIN;
+		const half = (this.camera.fov * Math.PI) / 360;
+		// a narrow or partly covered pane is limited by its width, not its height
+		const tight = Math.min(half, Math.atan(Math.tan(half) * this.camera.aspect * this.visibleShare));
+		const dist = (Math.max(fitRadius, 1) / Math.sin(tight)) * FRAMING_MARGIN;
 		const elev = (this.framingElevDeg * Math.PI) / 180;
 		// 视线方向：仰角 + 轻微 z 偏移取 3/4 视角看出深度；单位化后乘距离，再落到质心上
 		return new Vector3(Math.cos(elev), Math.sin(elev), this.framingSide).normalize().multiplyScalar(dist).add(center);
@@ -420,7 +432,7 @@ export class CameraDirector {
 		const win = this.dom.ownerDocument.defaultView ?? activeWindow;
 		this.tween = {
 			elapsedMs: 0,
-			durMs: prefersReducedMotion(win) ? 1 : durMs,
+			durMs: (this.reducedMotion ?? prefersReducedMotion(win)) ? 1 : durMs,
 			fromPos: this.camera.position.clone(),
 			toPos,
 			fromTarget: this.controls.target.clone(),
@@ -508,7 +520,7 @@ export class CameraDirector {
 		const flying = this.applyFly(motionFrameS);
 
 		if (!flying) this.idleMs += frameMs;
-		if (!flying && (this.cruiseEnabled || this.tourActive || this.focusOrbitActive) && this.idleMs > CRUISE.resumeDelayMs) {
+		if (!flying && this.drifting && this.idleMs > CRUISE.resumeDelayMs) {
 			// 0→满速渐起，无顿挫
 			const ramp = Math.min(Math.max((this.idleMs - CRUISE.resumeDelayMs) / CRUISE.rampUpMs, 0), 1);
 			if (!this.cruiseAnchor) {

@@ -1,7 +1,8 @@
-import { forceLink, forceManyBody, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d';
+import { forceLink, forceSimulation, forceX, forceY, forceZ } from 'd3-force-3d';
 import type { SimLink, SimNode, Simulation } from 'd3-force-3d';
 import type { GraphData, LayoutParams } from '../types';
 import type { LayoutEngine } from './LayoutEngine';
+import { CHARGE_DISTANCE_MAX, forceCharge, type ChargeForce } from './chargeForce';
 import { cortexGroups, cortexRadius, forceCortex, forceRadialCore, forceSpiral } from './galaxyForces';
 
 interface LNode extends SimNode {
@@ -41,7 +42,7 @@ export class MainThreadForceLayout implements LayoutEngine {
 			.alphaDecay(1 - Math.pow(0.001, 1 / 300))
 			.velocityDecay(params.velocityDecay)
 			.force('link', forceLink<LNode>(links).distance(params.linkDistance).strength(this.linkStrengthFn(params.linkStrength)))
-			.force('charge', forceManyBody<LNode>().strength(params.charge).distanceMax(800))
+			.force('charge', forceCharge(params.charge, CHARGE_DISTANCE_MAX))
 			.force('x', forceX<LNode>(0).strength(params.centerPull))
 			.force('y', forceY<LNode>(0).strength(params.centerPull + params.flatten))
 			.force('z', forceZ<LNode>(0).strength(params.centerPull))
@@ -68,7 +69,7 @@ export class MainThreadForceLayout implements LayoutEngine {
 	updateParams(params: LayoutParams): void {
 		const sim = this.sim;
 		if (!sim) return;
-		(sim.force('charge') as import('d3-force-3d').ManyBodyForce<LNode> | undefined)?.strength(params.charge);
+		(sim.force('charge') as ChargeForce | undefined)?.strength(params.charge);
 		const link = sim.force('link') as import('d3-force-3d').LinkForce<LNode> | undefined;
 		link?.distance(params.linkDistance);
 		link?.strength(this.linkStrengthFn(params.linkStrength));

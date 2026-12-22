@@ -1,5 +1,6 @@
 import { ItemView, WorkspaceLeaf } from 'obsidian';
 import type { Events } from 'obsidian';
+import { t } from '../i18n';
 import { VIEW_TYPE_MINDSCAPE } from '../constants';
 import type { SettingsHost } from '../settings';
 import { GraphController } from './GraphController';
@@ -14,6 +15,9 @@ export interface MindscapeHost extends SettingsHost {
 export class GalaxyView extends ItemView {
 	navigation = true;
 	controller: GraphController | null = null;
+	private failed = false;
+	private ready: GraphController | null = null;
+	private waiting: ((c: GraphController | null) => void)[] = [];
 	private pulseApi: AgentPulseApi | null = null;
 	private releaseNative: (() => void) | null = null;
 
@@ -52,6 +56,11 @@ export class GalaxyView extends ItemView {
 				this.controller?.onAgentPulse(ev, api);
 			}),
 		);
+		this.registerEvent(
+			this.app.workspace.on('file-open', (file) => {
+				if (file) this.controller?.followNote(file.path);
+			}),
+		);
 		// WebGL 初始化推迟到首个非零尺寸（deferred/恢复布局下 onOpen 时可能 0×0）
 		this.tryInit();
 	}
@@ -65,7 +74,7 @@ export class GalaxyView extends ItemView {
 	}
 
 	private tryInit(): void {
-		if (this.controller) return;
+		if (this.controller || this.failed) return;
 		const { clientWidth: w, clientHeight: h } = this.contentEl;
 		if (w < 10 || h < 10) return;
 		const controller = new GraphController(this.app, this.contentEl, this.host.settings, () => void this.host.saveSettings());
@@ -73,14 +82,52 @@ export class GalaxyView extends ItemView {
 		controller.onNodeEvent = (type, path) => this.host.emitNodeEvent(type, path);
 		this.controller = controller;
 		this.addChild(controller.store); // Component 生命周期：registerEvent 自动清理
-		void controller.start();
+		controller.start().then(() => {
+			if (this.controller === controller) this.settle(controller);
+		}).catch((err: unknown) => {
+			console.error('Mindscape: the 3D view could not start', err);
+			if (this.controller === controller) this.showStartError();
+		});
+	}
+
+	/** The running controller once the graph is on screen; null when the view closed or could not start. */
+	whenReady(): Promise<GraphController | null> {
+		if (this.ready || this.failed) return Promise.resolve(this.ready);
+		return new Promise((resolve) => this.waiting.push(resolve));
+	}
+
+	private settle(controller: GraphController | null): void {
+		this.ready = controller;
+		for (const resolve of this.waiting.splice(0)) resolve(controller);
+	}
+
+	/** No WebGL (disabled GPU, too many contexts) must not end in a blank tab. */
+	private showStartError(): void {
+		this.teardown();
+		const box = this.contentEl.createDiv({ cls: 'gx-empty is-error', attr: { role: 'alert' } });
+		box.createDiv({ cls: 'gx-empty-title', text: t('mask.startFailed') });
+		box.createDiv({ cls: 'gx-empty-text', text: t('mask.startFailedText') });
+		box.createEl('button', { cls: 'gx-mask-btn', text: t('mask.retry') }).addEventListener('click', () => this.rebuild());
+		this.failed = true; // a resize must not retry in a loop
+		this.settle(null);
+	}
+
+	/** removeChild also unloads the store; a plain dispose would keep every old graph alive with the view. */
+	private teardown(): void {
+		const old = this.controller;
+		this.controller = null;
+		this.ready = null;
+		if (old) {
+			old.dispose();
+			this.removeChild(old.store);
+		}
+		this.contentEl.empty();
 	}
 
 	/** WebGL 上下文丢失后的整体重建 */
 	private rebuild(): void {
-		this.controller?.dispose();
-		this.controller = null;
-		this.contentEl.empty();
+		this.failed = false;
+		this.teardown();
 		this.tryInit();
 	}
 
@@ -113,8 +160,7 @@ export class GalaxyView extends ItemView {
 
 	async onClose(): Promise<void> {
 		this.releaseAgentPulse();
-		this.controller?.dispose();
-		this.controller = null;
-		this.contentEl.empty();
+		this.teardown();
+		this.settle(null);
 	}
 }

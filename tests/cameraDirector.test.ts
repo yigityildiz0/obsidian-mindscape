@@ -44,6 +44,29 @@ function makeDirector(): { camera: PerspectiveCamera; director: CameraDirector }
 	return { camera, director };
 }
 
+describe('CameraDirector framing', () => {
+	const project = (camera: PerspectiveCamera, p: Vector3): Vector3 => {
+		camera.lookAt(0, 0, 0);
+		camera.updateMatrixWorld();
+		return p.clone().project(camera);
+	};
+	const sideways = new Vector3(0, 0, 20); // the rim of the graph, across the view
+
+	it.each([
+		[1.8, 1],
+		[0.5, 1], // portrait pane
+		[0.95, 0.62], // the panel covers a third of the pane
+	])('keeps the whole graph inside the free width (aspect %s, share %s)', (aspect, share) => {
+		const { camera, director } = makeDirector();
+		camera.aspect = aspect;
+		camera.updateProjectionMatrix();
+		director.visibleShare = share;
+		director.setInitialFraming(new Vector3(0, 0, 0), 20);
+		expect(Math.abs(project(camera, sideways).x)).toBeLessThanOrEqual(share);
+		expect(Math.abs(project(camera, new Vector3(0, 20, 0)).y)).toBeLessThanOrEqual(1);
+	});
+});
+
 describe('CameraDirector cross-window clock handling', () => {
 	it('reset tween ignores absolute rAF clock offsets and clamps negative frame progress', () => {
 		const { camera, director } = makeDirector();
@@ -94,5 +117,34 @@ describe('CameraDirector cross-window clock handling', () => {
 		director.update(1_200, 1.2, 0.1);
 		expect(done).toHaveBeenCalledTimes(1);
 		expect(camera.position.toArray().every(Number.isFinite)).toBe(true);
+	});
+});
+
+describe('reduced motion', () => {
+	const drift = (setup: (d: CameraDirector) => void) => {
+		const { camera, director } = makeDirector();
+		setup(director);
+		const start = camera.position.clone();
+		for (let i = 0; i < 400; i++) director.update(i * 50, 0.05, 0.05);
+		return { moved: camera.position.distanceTo(start) > 1e-6, animating: director.animating };
+	};
+
+	it('stops the idle cruise and lets the frame loop sleep', () => {
+		expect(drift((d) => (d.cruiseEnabled = true))).toEqual({ moved: true, animating: true });
+		expect(
+			drift((d) => {
+				d.cruiseEnabled = true;
+				d.reducedMotion = true;
+			}),
+		).toEqual({ moved: false, animating: false });
+	});
+
+	it('still runs the tour the user started', () => {
+		expect(
+			drift((d) => {
+				d.tourActive = true;
+				d.reducedMotion = true;
+			}).moved,
+		).toBe(true);
 	});
 });

@@ -82,9 +82,7 @@ export default class MindscapePlugin extends Plugin {
 			await this.saveSettings();
 			for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_MINDSCAPE)) {
 				if (!(leaf.view instanceof GalaxyView)) continue;
-				leaf.view.controller?.syncFromSettings();
-				leaf.view.controller?.refreshLayoutParams();
-				leaf.view.controller?.rebuildPanel();
+				leaf.view.controller?.reloadSettings();
 			}
 			new Notice(t('notice.import.done'));
 			return true;
@@ -135,7 +133,7 @@ export default class MindscapePlugin extends Plugin {
 			id: 'search',
 			name: t('cmd.search'),
 			callback: () => {
-				void this.activateView().then((view) => view?.controller?.openSearch());
+				void this.withController((c) => c.openSearch());
 			},
 		});
 
@@ -143,7 +141,22 @@ export default class MindscapePlugin extends Plugin {
 			id: 'tour',
 			name: t('cmd.tour'),
 			callback: () => {
-				void this.activateView().then((view) => view?.controller?.toggleTour());
+				void this.withController((c) => c.toggleTour());
+			},
+		});
+
+		this.addCommand({
+			id: 'show-active-note',
+			name: t('cmd.locate'),
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file) return false;
+				if (!checking) {
+					void this.withController((c) => {
+						if (!c.showNote(file.path)) new Notice(t('notice.notInGraph'));
+					});
+				}
+				return true;
 			},
 		});
 
@@ -160,6 +173,22 @@ export default class MindscapePlugin extends Plugin {
 			name: '基准：泄漏检测（反复开关视图）',
 			callback: () => void this.runLeakCanary(),
 		});
+	}
+
+	/** Obsidian Sync wrote another device's settings: take them over instead of overwriting them with the next save. */
+	async onExternalSettingsChange(): Promise<void> {
+		Object.assign(this.settings, mergeSettings(await this.loadData()));
+		setLang(resolveLang(this.settings.language));
+		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_MINDSCAPE)) {
+			if (leaf.view instanceof GalaxyView) leaf.view.controller?.reloadSettings();
+		}
+	}
+
+	/** Open the view and act once the graph is there: a command on a cold start must not run on an empty scene. */
+	private async withController(fn: (c: import('./view/GraphController').GraphController) => void): Promise<void> {
+		const view = await this.activateView();
+		const controller = await view?.whenReady();
+		if (controller) fn(controller);
 	}
 
 	async saveSettings(): Promise<void> {

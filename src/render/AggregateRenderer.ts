@@ -156,6 +156,7 @@ export class AggregateRenderer {
 	private tokens: VisualTokens = DEEP_SPACE;
 	private tierBloomAllowed = true;
 	private lastW = 2;
+	private shift = 0;
 	private lastH = 2;
 	private baseLinkOpacity = 0.16;
 	private focusActive = false;
@@ -325,6 +326,52 @@ export class AggregateRenderer {
 		this.updatePositions();
 		this.buildSelLayer(); // 数据重建后恢复高亮层
 		this.setHoverLinks([]); // indices are stale after a rebuild
+	}
+
+	/** Same nodes and links, new sizes or tags: update the existing buffers. */
+	refreshAttributes(data: GraphData): void {
+		this.data = data;
+		this.setSizeMode(this.sizeMode);
+		this.recolor();
+	}
+
+	/** Scene scale for a graph that outgrew the first estimate: sky, dust and nebula are rebuilt around it. */
+	setGraphRadius(radius: number): void {
+		if (radius === this.graphRadiusEstimate) return;
+		this.graphRadiusEstimate = radius;
+		this.rebuildStarfield(this.tier.starScale);
+		if (this.nebula) {
+			this.scene.remove(this.nebula.object);
+			this.nebula.dispose();
+			this.nebula = null;
+		}
+		this.disposeMotes();
+		this.fieldStarsDensity = -1;
+		this.syncSpace();
+		if (this.tokens.motes) this.buildMotes();
+	}
+
+	private rebuildStarfield(scale: number): void {
+		const { visible, rotation } = this.starfield;
+		const angle = rotation.y;
+		disposeStarfield(this.starfield);
+		this.scene.remove(this.starfield);
+		const sf = buildStarfield(Math.max(this.graphRadiusEstimate * 6.5, 1600), scale);
+		this.starfield = sf.group;
+		this.twinkler = sf.twinkler;
+		this.starfield.visible = visible;
+		this.starfield.rotation.y = angle;
+		this.scene.add(this.starfield);
+	}
+
+	private disposeMotes(): void {
+		if (!this.motes) return;
+		this.motes.geometry.dispose();
+		const mat = this.motes.material as PointsMaterial;
+		mat.map?.dispose();
+		mat.dispose();
+		this.scene.remove(this.motes);
+		this.motes = null;
 	}
 
 	/** Node sprite uniforms that depend on tier, surface and pixel ratio. */
@@ -702,6 +749,14 @@ export class AggregateRenderer {
 		this.syncLinkOpacity();
 	}
 
+	/** Jump to the focus targets without the fade (selection restored after a rebuild). */
+	snapFocus(): void {
+		this.dimCurrent.set(this.dimTarget);
+		const attr = this.nodeGeometry?.getAttribute('aDim') as BufferAttribute | undefined;
+		if (attr) attr.needsUpdate = true;
+		this.dimAnimating = false;
+	}
+
 	/** 选中链接高亮：tier1=一度（全饱和），tier2=二度（降亮度）；复用同一层，零新增 draw call */
 	setSelectedLinks(tier1: number[], tier2: number[]): void {
 		this.selTier1 = tier1;
@@ -1064,18 +1119,7 @@ export class AggregateRenderer {
 		this.bloomScale = tier.bloomScale;
 		this.bloomPass.enabled = this.tokens.bloomEnabled && this.tierBloomAllowed && bloomStrengthFromSettings > 0.001;
 		// 星空按档位密度重建（一次性，毫秒级）——only when the density actually changes
-		if (prev.starScale !== tier.starScale) {
-			const visible = this.starfield.visible;
-			const rotation = this.starfield.rotation.y;
-			disposeStarfield(this.starfield);
-			this.scene.remove(this.starfield);
-			const sf = buildStarfield(Math.max(this.graphRadiusEstimate * 6.5, 1600), tier.starScale);
-			this.starfield = sf.group;
-			this.twinkler = sf.twinkler;
-			this.starfield.visible = visible;
-			this.starfield.rotation.y = rotation;
-			this.scene.add(this.starfield);
-		}
+		if (prev.starScale !== tier.starScale) this.rebuildStarfield(tier.starScale);
 		// 曲线段数换档：几何重建 + 重染 + 高亮层重建（一次性）
 		this.tierLinkSegs = tier.linkSegments;
 		if (this.linkGeometry && segsFor(this.linkCurvature, this.tierLinkSegs) !== this.linkK) {
@@ -1127,12 +1171,24 @@ export class AggregateRenderer {
 		this.starfield.visible = on && this.tokens.starfield;
 	}
 
+	/** Move the middle of the scene `px` pixels to the right, out from under the panel. */
+	setShift(px: number): void {
+		if (px === this.shift) return;
+		this.shift = px;
+		this.syncShift();
+	}
+
+	private syncShift(): void {
+		if (this.shift) this.camera.setViewOffset(this.lastW, this.lastH, -this.shift, 0, this.lastW, this.lastH);
+		else this.camera.clearViewOffset(); // both refresh the projection matrix
+	}
+
 	resize(w: number, h: number): void {
 		if (w < 2 || h < 2) return;
 		this.lastW = w;
 		this.lastH = h;
 		this.camera.aspect = w / h;
-		this.camera.updateProjectionMatrix();
+		this.syncShift();
 		const dpr = this.devicePixelRatio;
 		const pr = tierPixelRatio(this.tier, dpr, w, h, this.renderScale);
 		if (pr !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(pr);
@@ -1298,14 +1354,7 @@ export class AggregateRenderer {
 			this.scene.remove(this.clouds.points);
 			this.clouds = null;
 		}
-		if (this.motes) {
-			this.motes.geometry.dispose();
-			const motesMat = this.motes.material as PointsMaterial;
-			motesMat.map?.dispose();
-			motesMat.dispose();
-			this.scene.remove(this.motes);
-			this.motes = null;
-		}
+		this.disposeMotes();
 		this.bloomPass.dispose();
 		this.outputPass.dispose();
 		this.renderPass.dispose();

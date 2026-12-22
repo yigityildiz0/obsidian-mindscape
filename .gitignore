@@ -2,5 +2,6 @@ node_modules/
 main.js
 dist/
 dev-vault/
+.plan/
 .DS_Store
 *.log

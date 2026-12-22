@@ -1,15 +1,20 @@
-// 经典 PluginSettingTab（覆写 display）：声明式 getSettingDefinitions 需 1.13.0，我们下限 1.8.7 故用经典 API。
-// 为不触碰任何「弃用调用」：内部重绘走私有 render()（而非再调 display()），销毁按钮用 mod-warning 类（而非 setWarning()）。
+// One description of the page, two ways to draw it: Obsidian 1.13+ reads getSettingDefinitions() (and finds the
+// options in its settings search); older versions (our minimum is 1.8.7) call display(), which draws the same rows.
 import { Notice, PluginSettingTab, Setting } from 'obsidian';
-import type { App } from 'obsidian';
+import type { App, ExtraButtonComponent, SettingDefinitionGroup, SettingDefinitionItem, SettingDefinitionRender } from 'obsidian';
 import type MindscapePlugin from '../main';
 import { VIEW_TYPE_MINDSCAPE } from '../constants';
 import { GalaxyView } from '../view/GalaxyView';
-import { mergeSettings } from '../settings';
+import type { GalaxySettings } from '../settings';
+import { DEFAULT_SETTINGS, LABEL_SCALE, resetSettings } from '../settings';
 import { resolveLang, setLang, t, LANGS } from '../i18n';
-import { isControlScheme } from '../interactions/controlScheme';
-import { QUALITY_PREFS, type QualityPref } from '../quality/tiers';
 import type { LangPref } from '../i18n';
+
+type KeysOf<T> = { [K in keyof GalaxySettings]: GalaxySettings[K] extends T ? K : never }[keyof GalaxySettings];
+type ChoiceKey = 'language' | 'openIn' | 'preset' | 'qualityOverride' | 'motion' | 'controlScheme';
+
+/** The reset button asks for a second click within this time. */
+const CONFIRM_MS = 4000;
 
 /**
  * 设置页承载「耐久偏好」：语言、画质、视觉模式、显示孤儿/未解析、全部重置。
@@ -33,211 +38,262 @@ export class GalaxySettingTab extends PluginSettingTab {
 	/** Galaxy View data.json presence, checked once per open of the tab (async). */
 	private galaxyData: boolean | null = null;
 
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		this.checkGalaxyData();
+		return this.page();
+	}
+
+	/** Obsidian before 1.13 only. */
 	display(): void {
-		this.galaxyData = null;
-		this.render();
+		this.checkGalaxyData();
+		this.draw();
+	}
+
+	private draw(): void {
+		this.containerEl.empty();
+		const drawRow = (row: SettingDefinitionRender) => row.render(new Setting(this.containerEl), undefined as never);
+		for (const item of this.page()) {
+			if (!('items' in item)) {
+				drawRow(item as SettingDefinitionRender);
+				continue;
+			}
+			if (item.heading) new Setting(this.containerEl).setName(item.heading).setHeading();
+			for (const row of item.items ?? []) drawRow(row as SettingDefinitionRender);
+		}
+	}
+
+	hide(): void {
+		this.galaxyData = null; // look again the next time the page opens
+		super.hide();
+	}
+
+	private checkGalaxyData(): void {
+		if (this.galaxyData !== null) return;
+		this.galaxyData = false;
 		void this.plugin.hasGalaxyData().then((has) => {
-			this.galaxyData = has;
-			if (has) this.render();
+			if (!has) return;
+			this.galaxyData = true;
+			this.redraw();
 		});
 	}
 
+	/** After a change to the rows themselves (language, reset, import row). */
+	private redraw(): void {
+		const tab = this as { update?: () => void };
+		if (tab.update) tab.update();
+		else this.draw();
+	}
+
+	private row(name: string, desc: string, build: (row: Setting) => void): SettingDefinitionRender {
+		return { name, desc, render: (row) => {
+			row.settingEl.addClass('ms-setting');
+			build(row.setName(name).setDesc(desc));
+		} };
+	}
+
 	/** A "Related projects" row: name + description, with a link button. */
-	private linkRow(container: HTMLElement, name: string, desc: string, href: string): void {
-		new Setting(container)
-			.setName(name)
-			.setDesc(desc)
-			.addExtraButton((b) => {
+	private linkRow(name: string, desc: string, href: string): SettingDefinitionRender {
+		return this.row(name, desc, (row) => {
+			row.addExtraButton((b) => {
 				b.setIcon('external-link').setTooltip(t('set.related.open'));
 				b.extraSettingsEl.setAttribute('aria-label', `${t('set.related.open')}: ${name}`);
 				b.onClick(() => window.open(href, '_blank'));
-			})
-			.then((row) => {
-				row.nameEl.empty();
-				row.nameEl.createEl('a', { text: name, href, cls: 'ms-related-link' });
 			});
+			row.nameEl.empty();
+			row.nameEl.createEl('a', { text: name, href, cls: 'ms-related-link' });
+		});
 	}
 
-	private render(): void {
-		const { containerEl } = this;
-		containerEl.empty();
-		const s = this.plugin.settings;
+	/** Save, then push the change to every open view. */
+	private async commit(): Promise<void> {
+		await this.plugin.saveSettings();
+		this.eachView((v) => v.controller?.syncFromSettings());
+	}
 
-		new Setting(containerEl)
-			.setName(t('set.language'))
-			.setDesc(t('set.language.desc'))
-			.addDropdown((d) => {
-				d.addOption('auto', t('set.language.auto'));
-				for (const l of LANGS) d.addOption(l.code, l.name); // all 12 UI languages (endonyms)
-				d.setValue(s.language).onChange(async (v) => {
-					s.language = v === 'auto' || LANGS.some((l) => l.code === v) ? (v as LangPref) : 'auto';
-					setLang(resolveLang(s.language));
-					await this.plugin.saveSettings();
-					this.eachView((view) => view.controller?.rebuildPanel());
-					new Notice(t('set.langChanged'));
-					this.render(); // 用新语言重绘本页
+	/** Small "restore default" button of one row; hidden while the row already has its default. */
+	private addReset(row: Setting, isDefault: () => boolean, restore: () => void): () => void {
+		let button: ExtraButtonComponent | null = null;
+		const refresh = () => button?.extraSettingsEl.toggleClass('is-default', isDefault());
+		row.addExtraButton((b) => {
+			button = b;
+			b.setIcon('rotate-ccw').setTooltip(t('set.restoreDefault')).onClick(restore);
+			b.extraSettingsEl.addClass('ms-setting-reset');
+		});
+		refresh();
+		return refresh;
+	}
+
+	private toggle(key: KeysOf<boolean>, name: string, desc: string): SettingDefinitionRender {
+		return this.row(name, desc, (row) => {
+			const s = this.plugin.settings;
+			let refresh = () => {};
+			row.addToggle((tg) => {
+				tg.setValue(s[key]).onChange((v) => {
+					s[key] = v;
+					refresh();
+					void this.commit();
+				});
+				refresh = this.addReset(row, () => s[key] === DEFAULT_SETTINGS[key], () => {
+					tg.setValue(DEFAULT_SETTINGS[key]);
 				});
 			});
+		});
+	}
 
-		new Setting(containerEl)
-			.setName(t('set.quality'))
-			.setDesc(t('set.quality.desc'))
-			.addDropdown((d) =>
-				d
-					.addOption('auto', t('q.auto'))
-					.addOption('low', t('q.low'))
-					.addOption('balanced', t('q.balanced'))
-					.addOption('high', t('q.high'))
-					.addOption('ultra', t('q.ultra'))
-					.addOption('mobile', t('q.mobile'))
-					.setValue(s.qualityOverride)
-					.onChange(async (v) => {
-						s.qualityOverride = QUALITY_PREFS.includes(v as QualityPref) ? (v as QualityPref) : 'auto';
-						await this.plugin.saveSettings();
-						this.eachView((view) => view.controller?.syncFromSettings());
-					}),
-			);
+	private choice<K extends ChoiceKey>(
+		key: K,
+		name: string,
+		desc: string,
+		options: readonly (readonly [GalaxySettings[K], string])[],
+		after: () => Promise<void> = () => this.commit(),
+	): SettingDefinitionRender {
+		return this.row(name, desc, (row) => {
+			const s = this.plugin.settings;
+			let refresh = () => {};
+			row.addDropdown((d) => {
+				for (const [value, label] of options) d.addOption(value, label);
+				const apply = (v: string) => {
+					const picked = options.find(([value]) => value === v);
+					if (!picked) return;
+					s[key] = picked[0];
+					refresh();
+					void after();
+				};
+				d.setValue(s[key]).onChange(apply);
+				refresh = this.addReset(row, () => s[key] === DEFAULT_SETTINGS[key], () => {
+					d.setValue(DEFAULT_SETTINGS[key]);
+					apply(DEFAULT_SETTINGS[key]);
+				});
+			});
+		});
+	}
 
-		new Setting(containerEl)
-			.setName(t('set.preset'))
-			.setDesc(t('set.preset.desc'))
-			.addDropdown((d) =>
-				d
-					.addOption('deep-space', t('set.preset.deepSpace'))
-					.addOption('adaptive', t('set.preset.adaptive'))
-					.setValue(s.preset)
-					.onChange(async (v) => {
-						s.preset = v === 'adaptive' ? 'adaptive' : 'deep-space';
-						await this.plugin.saveSettings();
-						this.eachView((view) => view.controller?.syncFromSettings());
-					}),
-			);
+	private labelSize(): SettingDefinitionRender {
+		return this.row(t('set.labelScale'), t('set.labelScale.desc'), (row) => {
+			const s = this.plugin.settings;
+			let refresh = () => {};
+			row.addSlider((sl) => {
+				sl.setLimits(LABEL_SCALE.min, LABEL_SCALE.max, LABEL_SCALE.step)
+					.setValue(s.labelScale)
+					.onChange((v) => {
+						s.labelScale = v;
+						refresh();
+						void this.commit();
+					});
+				refresh = this.addReset(row, () => s.labelScale === DEFAULT_SETTINGS.labelScale, () => {
+					sl.setValue(DEFAULT_SETTINGS.labelScale);
+				});
+			});
+		});
+	}
 
-		new Setting(containerEl)
-			.setName(t('set.orphans'))
-			.setDesc(t('set.orphans.desc'))
-			.addToggle((tg) =>
-				tg.setValue(s.showOrphans).onChange(async (v) => {
-					s.showOrphans = v;
-					await this.plugin.saveSettings();
-					this.eachView((view) => view.controller?.syncFromSettings());
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName(t('set.unresolved'))
-			.setDesc(t('set.unresolved.desc'))
-			.addToggle((tg) =>
-				tg.setValue(s.showUnresolved).onChange(async (v) => {
-					s.showUnresolved = v;
-					await this.plugin.saveSettings();
-					this.eachView((view) => view.controller?.syncFromSettings());
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName(t('set.ghostEdges'))
-			.setDesc(t('set.ghostEdges.desc'))
-			.addToggle((tg) =>
-				tg.setValue(s.showGhostEdges).onChange(async (v) => {
-					s.showGhostEdges = v;
-					await this.plugin.saveSettings();
-					this.eachView((view) => view.controller?.syncFromSettings());
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName(t('set.starfield'))
-			.setDesc(t('set.starfield.desc'))
-			.addToggle((tg) =>
-				tg.setValue(s.showStarfield).onChange(async (v) => {
-					s.showStarfield = v;
-					await this.plugin.saveSettings();
-					this.eachView((view) => view.controller?.syncFromSettings());
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName(t('set.adaptiveLabels'))
-			.setDesc(t('set.adaptiveLabels.desc'))
-			.addToggle((tg) =>
-				tg.setValue(s.adaptiveLabels).onChange(async (v) => {
-					s.adaptiveLabels = v;
-					await this.plugin.saveSettings();
-					this.eachView((view) => view.controller?.syncFromSettings());
-				}),
-			);
-
-		new Setting(containerEl)
-			.setName(t('set.reset'))
-			.setDesc(t('set.reset.desc'))
-			.addButton((b) => {
+	private resetRow(): SettingDefinitionRender {
+		return this.row(t('set.reset'), t('set.reset.desc'), (row) => {
+			row.addButton((b) => {
+				let armedUntil = 0;
 				b.setButtonText(t('set.reset.cta'));
 				b.buttonEl.addClass('mod-warning'); // setWarning() 的免弃用等价：直接加销毁色类
-				b.onClick(async () => {
-					// mergeSettings 会重新构造全部嵌套对象（避免与 DEFAULT_SETTINGS 共享引用）；
-					// 保留语言与暖启动坐标缓存，其余回默认。原地 Object.assign 让已开视图看到更新。
-					const fresh = mergeSettings({ language: s.language, positionCache: s.positionCache });
-					Object.assign(this.plugin.settings, fresh);
-					await this.plugin.saveSettings();
-					this.eachView((view) => view.controller?.syncFromSettings());
-					this.render();
+				b.onClick(() => {
+					if (Date.now() > armedUntil) {
+						armedUntil = Date.now() + CONFIRM_MS;
+						b.setButtonText(t('set.reset.confirm'));
+						window.setTimeout(() => {
+							b.setButtonText(t('set.reset.cta'));
+						}, CONFIRM_MS);
+						return;
+					}
+					// 原地 Object.assign 让已开视图看到更新
+					Object.assign(this.plugin.settings, resetSettings(this.plugin.settings));
+					void this.plugin.saveSettings();
+					this.eachView((view) => {
+						view.controller?.reloadSettings();
+					});
+					this.redraw();
 				});
 			});
+		});
+	}
 
-		new Setting(containerEl).setName(t('set.heading.controls')).setHeading();
-
-		new Setting(containerEl)
-			.setName(t('set.controlScheme'))
-			.setDesc(t('set.controlScheme.desc'))
-			.addDropdown((d) =>
-				d
-					.addOption('graph', t('set.controlScheme.graph'))
-					.addOption('orbit', t('set.controlScheme.orbit'))
-					.setValue(s.controlScheme)
-					.onChange(async (v) => {
-						s.controlScheme = isControlScheme(v) ? v : 'graph';
-						await this.plugin.saveSettings();
-						this.eachView((view) => view.controller?.syncFromSettings());
-					}),
-			);
-
-		new Setting(containerEl)
-			.setName(t('set.focusOrbit'))
-			.setDesc(t('set.focusOrbit.desc'))
-			.addToggle((tg) =>
-				tg.setValue(s.focusOrbit).onChange(async (v) => {
-					s.focusOrbit = v;
-					await this.plugin.saveSettings();
+	private importRow(): SettingDefinitionRender {
+		return this.row(t('set.import'), t('set.import.desc'), (row) => {
+			row.addButton((b) =>
+				b.setButtonText(t('set.import.cta')).onClick(() => {
+					void this.plugin.importGalaxySettings().then((done) => {
+						if (done) this.redraw();
+					});
 				}),
 			);
+		});
+	}
 
-		new Setting(containerEl)
-			.setName(t('set.cruise'))
-			.setDesc(t('set.cruise.desc'))
-			.addToggle((tg) =>
-				tg.setValue(s.cruise).onChange(async (v) => {
-					s.cruise = v;
+	private page(): (SettingDefinitionRender | SettingDefinitionGroup)[] {
+		const group = (heading: string, items: SettingDefinitionRender[]): SettingDefinitionGroup => ({ type: 'group', heading, items });
+		return [
+			// general options stay at the top without a heading (Obsidian plugin guidelines)
+			this.choice<'language'>(
+				'language',
+				t('set.language'),
+				t('set.language.desc'),
+				[['auto', t('set.language.auto')], ...LANGS.map((l): [LangPref, string] => [l.code, l.name])],
+				async () => {
+					setLang(resolveLang(this.plugin.settings.language));
 					await this.plugin.saveSettings();
-					this.eachView((view) => view.controller?.syncFromSettings());
-				}),
-			);
-
-		if (this.galaxyData) {
-			new Setting(containerEl).setName(t('set.heading.import')).setHeading();
-			new Setting(containerEl)
-				.setName(t('set.import'))
-				.setDesc(t('set.import.desc'))
-				.addButton((b) =>
-					b.setButtonText(t('set.import.cta')).onClick(async () => {
-						if (await this.plugin.importGalaxySettings()) this.render();
-					}),
-				);
-		}
-
-		new Setting(containerEl).setName(t('set.related')).setHeading();
-		this.linkRow(containerEl, t('set.related.agentPulse'), t('set.related.agentPulse.desc'), 'https://github.com/yigityildiz0/obsidian-agent-pulse');
-		this.linkRow(containerEl, t('set.related.orkestra'), t('set.related.orkestra.desc'), 'https://github.com/yigityildiz0/orkestra');
-		this.linkRow(containerEl, t('set.related.based'), t('set.related.based.desc'), 'https://github.com/Longwind1984/galaxy-view');
+					this.eachView((view) => view.controller?.refreshLanguage());
+					new Notice(t('set.langChanged'));
+					this.redraw(); // 用新语言重绘本页
+				},
+			),
+			this.choice<'openIn'>('openIn', t('set.openIn'), t('set.openIn.desc'), [
+				['tab', t('set.openIn.tab')],
+				['split', t('set.openIn.split')],
+				['window', t('set.openIn.window')],
+			]),
+			this.toggle('followActive', t('set.follow'), t('set.follow.desc')),
+			group(t('set.heading.display'), [
+				this.choice<'preset'>('preset', t('set.preset'), t('set.preset.desc'), [
+					['deep-space', t('set.preset.deepSpace')],
+					['adaptive', t('set.preset.adaptive')],
+				]),
+				this.toggle('showStarfield', t('set.starfield'), t('set.starfield.desc')),
+				this.toggle('adaptiveLabels', t('set.adaptiveLabels'), t('set.adaptiveLabels.desc')),
+				this.labelSize(),
+			]),
+			group(t('set.heading.motion'), [
+				this.choice<'qualityOverride'>('qualityOverride', t('set.quality'), t('set.quality.desc'), [
+					['auto', t('q.auto')],
+					['low', t('q.low')],
+					['balanced', t('q.balanced')],
+					['high', t('q.high')],
+					['ultra', t('q.ultra')],
+					['mobile', t('q.mobile')],
+				]),
+				this.choice<'motion'>('motion', t('set.motion'), t('set.motion.desc'), [
+					['auto', t('set.motion.auto')],
+					['reduced', t('set.motion.reduced')],
+					['full', t('set.motion.full')],
+				]),
+				this.toggle('linkFlow', t('set.flow'), t('set.flow.desc')),
+			]),
+			group(t('set.heading.graph'), [
+				this.toggle('showOrphans', t('set.orphans'), t('set.orphans.desc')),
+				this.toggle('showUnresolved', t('set.unresolved'), t('set.unresolved.desc')),
+				this.toggle('showTags', t('set.tags'), t('set.tags.desc')),
+				this.toggle('showGhostEdges', t('set.ghostEdges'), t('set.ghostEdges.desc')),
+			]),
+			group(t('set.heading.controls'), [
+				this.choice<'controlScheme'>('controlScheme', t('set.controlScheme'), t('set.controlScheme.desc'), [
+					['graph', t('set.controlScheme.graph')],
+					['orbit', t('set.controlScheme.orbit')],
+				]),
+				this.toggle('focusOrbit', t('set.focusOrbit'), t('set.focusOrbit.desc')),
+				this.toggle('cruise', t('set.cruise'), t('set.cruise.desc')),
+			]),
+			group(t('set.heading.data'), [...(this.galaxyData ? [this.importRow()] : []), this.resetRow()]),
+			group(t('set.related'), [
+				this.linkRow(t('set.related.agentPulse'), t('set.related.agentPulse.desc'), 'https://github.com/yigityildiz0/obsidian-agent-pulse'),
+				this.linkRow(t('set.related.orkestra'), t('set.related.orkestra.desc'), 'https://github.com/yigityildiz0/orkestra'),
+				this.linkRow(t('set.related.based'), t('set.related.based.desc'), 'https://github.com/Longwind1984/galaxy-view'),
+			]),
+		];
 	}
 }

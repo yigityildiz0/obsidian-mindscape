@@ -1,4 +1,5 @@
 import type { App } from 'obsidian';
+import { freeArea, isDocked, isTight } from '../overlay/paneLayout';
 import { Notice, Platform, debounce } from 'obsidian';
 import { Color, Quaternion, Spherical, Vector3 } from 'three';
 import type { BenchResult, GraphNode } from '../types';
@@ -8,6 +9,8 @@ import { readGraphColorGroups } from '../settings/graphJsonImport';
 import type { ColorTheme } from '../render/colorThemes';
 import { COLOR_THEMES } from '../render/colorThemes';
 import { GraphStore } from '../data/GraphStore';
+import type { GraphChange } from '../data/GraphStore';
+import { mergePositionCache } from '../data/positionCache';
 import { neighborhood, shortestPath } from '../data/Adjacency';
 import { seedRadius } from '../data/seed';
 import type { LayoutEngine } from '../layout/LayoutEngine';
@@ -19,6 +22,7 @@ import { DAYLIGHT, DEEP_SPACE, inkTokens, paperTokens } from '../render/presets'
 import type { VisualTokens } from '../render/presets';
 import type { Surface } from '../settings';
 import { PulseLayer } from '../render/PulseLayer';
+import { FlowLayer } from '../render/FlowLayer';
 import { NavCluster } from '../overlay/NavCluster';
 import { DRAG_THRESHOLD_PX } from '../constants';
 import type { AgentPulseApi } from '../integrations/agentPulse';
@@ -71,6 +75,8 @@ export class GraphController {
 	private benchMode = false;
 	private benchRunning = false;
 	private selected = -1;
+	/** Id of the selected node: survives index changes, rebuilds and renames. */
+	private selectedId: string | null = null;
 	/** 数据重建时算一次；chip 点击只读这份 top 12，避免 Lens 激活时重复排序全部标签。 */
 	private topTagList: TopTag[] = [];
 	private graphRadius = 200;
@@ -80,6 +86,12 @@ export class GraphController {
 	private maskEl: HTMLElement | null = null;
 
 	private hudFrames: number[] = [];
+	private lastHudAt = -Infinity;
+	/** No room for note card and help at once. */
+	private tight = false;
+	/** Camera position of a cold start until its first layout has settled. */
+	private coldCamera: Vector3 | null = null;
+	private emptyEl: HTMLElement | null = null;
 	private boundWin: Window | null = null; // 视图当前所在窗口（可能被移动到弹出窗口，见 issue #4）
 	private visibilityBinding: WindowVisibilityBinding | null = null;
 	private disposeFns: (() => void)[] = [];
@@ -87,7 +99,7 @@ export class GraphController {
 	/** 结构性操作（存/删/移/改名预设）立即写盘，绕开 800ms 防抖——避免存完立刻退出丢失 */
 	private saveNow: () => void;
 	/** 过滤查询防抖（#11）：每次生效都要重建图 + 重热布局，逐键触发会把大库打死 */
-	private filterSoon: (q: string) => void;
+	private filterSoon: ((q: string) => void) & { cancel(): void };
 	/** hub 数量滑杆会连续发 input；只在停手后做一次 O(N+tags) 图重建。 */
 	private tagHubsSoon: (() => void) & { cancel(): void };
 	/** 当前生效的节点调色函数；面板图例要用它取真实颜色，故在此留一份而不只丢给 renderer */
@@ -122,7 +134,9 @@ export class GraphController {
 	/** Public API events (select / hover), forwarded to the plugin's api.on listeners. */
 	onNodeEvent: ((type: 'select' | 'hover', path: string | null) => void) | null = null;
 	private pulses: PulseLayer | null = null;
+	private flow: FlowLayer | null = null;
 	private nav: NavCluster | null = null;
+	private applyMotion: (() => void) | null = null;
 	private indexById: Map<string, number> | null = null;
 	private hovered = -1;
 
@@ -156,7 +170,7 @@ export class GraphController {
 			this.settings.showTagHubs,
 			this.settings.tagHubLimit,
 			{ hiddenFolders: this.settings.hiddenFolders, query: this.settings.filterQuery },
-			() => this.onDataChanged(),
+			(kind) => this.onDataChanged(kind),
 		);
 		this.store.setColorGroupsNeedTags(colorGroupsNeedTags(this.settings.colorGroups), false);
 		await this.store.ensureCacheReady();
@@ -196,12 +210,19 @@ export class GraphController {
 			linkCurvature: () => renderer.linkCurvatureAmount,
 			pixelScale: () => renderer.pointPixelScale,
 		});
+		this.flow = new FlowLayer({
+			addObject: (o) => renderer.addObject(o),
+			removeObject: (o) => renderer.removeObject(o),
+			nodePosition: (i, out) => renderer.nodePosition(i, out),
+			linkCurvature: () => renderer.linkCurvatureAmount,
+			pixelScale: () => renderer.pointPixelScale,
+		});
 		this.bindReducedMotion();
 		this.bindPixelRatioWatch();
 		this.buildNav();
 
 		this.overlay = new OverlayManager(this.contentEl, this.app, renderer, {
-			openNote: (id) => void this.app.workspace.openLinkText(id, '', true),
+			openNote: (id) => this.openNote(id),
 			focusNode: (i) => this.selectNode(i, true),
 			getSelectionDepth: () => this.settings.selectionDepth,
 			onSelectionDepth: (depth) => {
@@ -234,6 +255,7 @@ export class GraphController {
 		this.applyTier();
 		this.buildPanel();
 		this.applyTagLens();
+		this.syncEmptyState();
 		this.bindPicking(renderer.renderer.domElement);
 		this.bindContextLost(renderer.renderer.domElement);
 		this.bindVisibility();
@@ -247,7 +269,10 @@ export class GraphController {
 		const f0 = this.computeFraming();
 		this.director.setDistanceLimits(f0.radius);
 		if (warm) this.playEstablishing();
-		else this.director.setInitialFraming(f0.center, f0.radius);
+		else {
+			this.director.setInitialFraming(f0.center, f0.radius);
+			this.coldCamera = renderer.camera.position.clone();
+		}
 
 		const loop = (now: number, previousNow: number | null) => {
 			if (this.disposed) return;
@@ -273,6 +298,7 @@ export class GraphController {
 					}
 				}
 				this.stepShot(animationDeltaS);
+				this.flow?.update(deltaS);
 				this.pulses?.update(animationDeltaS); // returns immediately while no pulse is alive
 				this.renderer?.render(deltaS, animationDeltaS);
 				if (this.restartLayoutAfterReveal && !this.renderer?.revealing) {
@@ -300,6 +326,7 @@ export class GraphController {
 	private bindContextLost(canvas: HTMLElement): void {
 		const win = canvas.ownerDocument.defaultView ?? window;
 		let timer = 0;
+		let mask: HTMLElement | null = null;
 		const onLost = (e: Event) => {
 			e.preventDefault(); // lets the browser restore the context
 			win.clearTimeout(timer);
@@ -309,12 +336,18 @@ export class GraphController {
 					this.onContextLost?.();
 					return;
 				}
-				const mask = this.contentEl.createDiv({ cls: 'gx-mask' });
+				mask?.remove();
+				mask = this.contentEl.createDiv({ cls: 'gx-mask' });
 				const btn = mask.createEl('button', { cls: 'gx-mask-btn', text: t('mask.contextLost') });
 				btn.addEventListener('click', () => this.onContextLost?.());
 			}, 2000);
 		};
-		const onRestored = () => win.clearTimeout(timer);
+		const onRestored = () => {
+			win.clearTimeout(timer);
+			mask?.remove(); // the driver came back after all: no need to ask for a rebuild
+			mask = null;
+			this.requestRender();
+		};
 		canvas.addEventListener('webglcontextlost', onLost);
 		canvas.addEventListener('webglcontextrestored', onRestored);
 		this.disposeFns.push(() => {
@@ -324,11 +357,54 @@ export class GraphController {
 		});
 	}
 
+	private openNote(id: string): void {
+		const pane = this.settings.openIn === 'window' && !Platform.isDesktopApp ? 'tab' : this.settings.openIn;
+		void this.app.workspace.openLinkText(id, '', pane);
+	}
+
+	/** Select a note by path and fly to it; false when the graph does not contain it. */
+	showNote(path: string): boolean {
+		const i = this.indexOfPath(path);
+		if (i < 0) return false;
+		this.selectNode(i, true);
+		return true;
+	}
+
+	/** Setting "Follow the active note": quiet when the note is already selected or filtered out. */
+	followNote(path: string): void {
+		if (this.settings.followActive && path !== this.selectedId) this.showNote(path);
+	}
+
 	resize(): void {
 		// 视图可能被「移动到新窗口」——document 变了就重绑可见性（否则旧观察器误判不可见 → 黑屏，issue #4）
 		if (this.contentEl.ownerDocument.defaultView !== this.boundWin) this.rebindVisibility();
 		const { clientWidth: w, clientHeight: h } = this.contentEl;
 		this.renderer?.resize(w, h);
+		this.syncPane();
+		this.requestRender();
+	}
+
+	/** Narrow pane or phone: panel folded, card as a bottom sheet, one overlay at a time. */
+	private syncPane(): void {
+		const { clientWidth } = this.contentEl;
+		const docked = isDocked(clientWidth, this.settings.panelWidth, this.tier.id === 'mobile');
+		this.tight = docked || isTight(clientWidth, this.settings.panelWidth);
+		this.contentEl.toggleClass('gx-tight', this.tight);
+		this.contentEl.toggleClass('gx-docked', docked);
+		this.panel?.setDocked(docked);
+		this.overlay?.setDocked(docked);
+		this.syncInsets();
+	}
+
+	private syncInsets(): void {
+		const left = (this.panel?.width ?? 0) + 18;
+		const right = (this.nav?.width ?? 0) + 18;
+		this.overlay?.setInsets(left, right);
+		// a folded panel is only a strip at the top; in a docked pane it opens over the scene
+		const beside = !!this.panel?.isOpen && !this.contentEl.hasClass('gx-docked');
+		const { shift, share } = freeArea(beside ? this.contentEl.clientWidth : 0, left, right);
+		this.renderer?.setShift(shift);
+		if (this.director) this.director.visibleShare = share;
 		this.requestRender();
 	}
 
@@ -341,7 +417,7 @@ export class GraphController {
 		let hits = 0;
 		nodes.forEach((n, i) => {
 			const p = cache[n.id];
-			if (!p) return;
+			if (!Array.isArray(p) || !p.every(Number.isFinite) || p.length < 3) return; // one broken entry must not poison the layout
 			this.store.positions[i * 3] = p[0];
 			this.store.positions[i * 3 + 1] = p[1];
 			this.store.positions[i * 3 + 2] = p[2];
@@ -356,20 +432,25 @@ export class GraphController {
 			this.renderer?.refreshClusterClouds(); // 集群云雾按沉降后的坐标重算
 			if (this.settings.physics.cortex > 0) this.renderer?.recolor(); // midline fade follows settled hemispheres
 			this.director?.setDistanceLimits(this.computeFraming().radius);
+			this.fitAfterColdStart();
 			// 沉降时刻：写暖启动缓存（坐标取整 1 位小数，控制 data.json 体积）
-			const cache: Record<string, [number, number, number]> = {};
-			const pos = this.store.positions;
-			this.store.data.nodes.forEach((n, i) => {
-				cache[n.id] = [
-					Math.round((pos[i * 3] ?? 0) * 10) / 10,
-					Math.round((pos[i * 3 + 1] ?? 0) * 10) / 10,
-					Math.round((pos[i * 3 + 2] ?? 0) * 10) / 10,
-				];
-			});
-			this.settings.positionCache = cache;
+			this.settings.positionCache = mergePositionCache(this.settings.positionCache, this.store.data.nodes, this.store.positions, (id) =>
+				this.app.vault.getAbstractFileByPath(id) !== null,
+			);
 			this.saveSoon();
 		}
 		this.wasSettled = settled;
+	}
+
+	/** A cold start frames the small seed cloud; once it has spread out, show all of it unless the user already looks elsewhere. */
+	private fitAfterColdStart(): void {
+		const start = this.coldCamera;
+		this.coldCamera = null;
+		const { renderer, director } = this;
+		if (!start || !renderer || !director || this.selected >= 0 || director.tourActive) return;
+		if (renderer.camera.position.distanceTo(start) > start.length() * 0.01) return;
+		const f = this.computeFraming();
+		director.resetView(f.center, f.radius);
 	}
 
 	private playEstablishing(): void {
@@ -454,43 +535,98 @@ export class GraphController {
 		return `#${this.colorFn(probe).getHexString()}`;
 	}
 
-	private onDataChanged(): void {
+	private onDataChanged(kind: GraphChange): void {
 		this.requestRender();
+		if (kind === 'ghosts') {
+			this.syncGhostLinks(); // suggested links never move the graph
+			return;
+		}
 		this.topTagList = topTags(this.store.data, 12, this.settings.tagLens);
-		this.indexById = null;
-		this.pulses?.clear(); // node indices are about to change
 		if (!this.renderer) return;
+		if (kind === 'attributes') {
+			this.renderer.refreshAttributes(this.store.data);
+			this.applyTagLens();
+			return;
+		}
+		this.indexById = null;
+		this.flow?.setLinks([], '#ffffff');
+		this.pulses?.clear(); // node indices are about to change
 		this.restartLayoutAfterReveal = false;
 		this.tour?.abort(); // 索引即将重排，中止巡游以免飞错节点
-		// 先清旧索引对应的选择层；新数据落下后再按持久化 tag id 重建 Lens。
+		if (this.hovered >= 0) this.onNodeEvent?.('hover', null);
+		this.hovered = -1;
+		const keepId = this.selectedId === null ? null : this.store.currentId(this.selectedId);
+		const keep = keepId === null ? -1 : this.indexOfPath(keepId);
 		this.selected = -1;
-		this.renderer.setFocus(null);
-		this.renderer.setSelectedLinks([], []);
-		this.overlay?.setSelection(-1, new Set());
+		this.growGraphRadius();
 		this.applyColorFn(); // 文件夹集合可能变了 → 重发色相 + 刷图例
 		this.renderer.setData(this.store.data, this.store.positions);
-		this.renderer.setGhostLinks(this.settings.showGhostEdges ? this.store.ghostLinks : []);
-		this.overlay?.setData(this.store.data, this.graphRadius);
-		this.applyTagLens();
-		this.panel?.refreshTags();
+		this.syncGhostLinks();
+		this.overlay?.setData(this.store.data, this.graphRadius, keep);
+		if (keep >= 0) {
+			this.selectNode(keep, false);
+			this.renderer.snapFocus(); // the selection never went away: no fade
+			this.applyTagLens();
+		} else this.clearSelection();
 		// 过滤到空图时给一句——整个 3D 视图空掉会像崩了，这个不是「一试就懂」的
 		this.panel?.setFilterEmpty(this.store.isFiltered() && this.store.data.nodes.length === 0);
+		this.syncEmptyState();
 		// 身份保持合并已保住旧坐标，低温重热让新节点滑入而不是全图爆炸
 		this.initLayout(0.3);
 		this.wasSettled = false;
 	}
 
+	private syncGhostLinks(): void {
+		this.renderer?.setGhostLinks(this.settings.showGhostEdges ? this.store.ghostLinks : []);
+	}
+
+	/**
+	 * Scene size follows a vault that outgrew it (opened empty or filtered, bulk import). It never shrinks:
+	 * a filter must not zoom the scene.
+	 */
+	private growGraphRadius(): void {
+		const wanted = seedRadius(this.store.data.nodes.length) * 1.6;
+		if (wanted < this.graphRadius * 1.25) return;
+		this.graphRadius = wanted;
+		this.renderer?.setGraphRadius(wanted);
+		this.director?.setDistanceLimits(wanted);
+		if (this.selectedId === null) this.director?.resetView(new Vector3(), wanted);
+	}
+
+	/** A black canvas looks broken: say why there is nothing to see. */
+	private syncEmptyState(): void {
+		if (this.store.data.nodes.length > 0) {
+			this.emptyEl?.remove();
+			this.emptyEl = null;
+			return;
+		}
+		this.emptyEl ??= this.contentEl.createDiv({ cls: 'gx-empty', attr: { role: 'status' } });
+		this.emptyEl.empty();
+		const filtered = this.store.isFiltered();
+		this.emptyEl.createDiv({ cls: 'gx-empty-title', text: t(filtered ? 'empty.filtered' : 'empty.title') });
+		this.emptyEl.createDiv({ cls: 'gx-empty-text', text: t(filtered ? 'empty.filteredText' : 'empty.text') });
+	}
+
 	/** Worker 优先，创建失败（罕见环境）回退主线程实现 */
 	private initLayout(initialAlpha: number): void {
 		const params = toLayoutParams(this.settings.physics);
-		try {
-			this.layout.init(this.store.data, this.store.positions, params, initialAlpha);
-		} catch {
-			if (this.layout instanceof MainThreadForceLayout) throw new Error('layout init failed');
+		const useMainThread = (alpha: number) => {
 			this.layout.dispose();
 			this.layout = new MainThreadForceLayout();
-			this.layout.init(this.store.data, this.store.positions, params, initialAlpha);
+			this.layout.init(this.store.data, this.store.positions, params, alpha);
 			new Notice(t('notice.workerFallback'));
+		};
+		// a worker that is blocked after creation reports it as an event, not as an exception
+		if (this.layout instanceof WorkerForceLayout) {
+			this.layout.onError = () => {
+				if (!this.disposed) useMainThread(initialAlpha);
+			};
+		}
+		try {
+			this.layout.init(this.store.data, this.store.positions, params, initialAlpha);
+		} catch (err) {
+			if (this.layout instanceof MainThreadForceLayout) throw err;
+			useMainThread(initialAlpha);
 		}
 	}
 
@@ -533,13 +669,15 @@ export class GraphController {
 		if (this.tier.id === 'mobile') this.tour?.abort(); // 移动档禁用巡游（面板分区也隐藏）
 		this.renderer?.applyTier(this.tier, this.settings.bloom.strength);
 		this.renderer?.setRenderScale(auto && this.governor ? this.governor.renderScale : 1);
-		this.overlay?.setBudgets(this.tier.hubLabels, this.tier.neighborLabels, this.tier.id === 'mobile');
+		this.overlay?.setBudgets(this.tier.hubLabels, this.tier.neighborLabels);
 		this.contentEl.toggleClass('gx-mobile', this.tier.id === 'mobile');
+		this.syncPane();
 		this.store.setCaps(this.tier.nodeCap, this.tier.linkCap); // 变化时触发重建
 		if (this.tier.nodeCap !== null && prev !== this.tier.id) {
 			const total = selectGraphFiles(this.app.vault.getFiles()).length;
 			if (total > this.tier.nodeCap) new Notice(t('notice.mobileCap', { n: this.tier.nodeCap, total }));
 		}
+		this.syncFlow();
 		this.refreshQualityStatus();
 		this.requestRender();
 	}
@@ -633,7 +771,7 @@ export class GraphController {
 		d.directorAnimating = (this.director?.animating ?? false) || (this.tour?.isRunning ?? false);
 		d.effectsAnimating = effects;
 		d.pulsesAlive = this.pulses?.alive ?? false;
-		d.ambient = renderer.ambientActive;
+		d.ambient = renderer.ambientActive || (this.flow?.alive ?? false);
 		d.reducedMotion = this.reducedMotion;
 		d.bench = this.benchMode || this.benchRunning;
 		const demand = frameDemand(d);
@@ -664,6 +802,9 @@ export class GraphController {
 		this.renderer?.setMidlineFade(s.physics.cortex > 0);
 		this.renderer?.setStarfieldEnabled(s.showStarfield);
 		this.overlay?.setAdaptiveLabels(s.adaptiveLabels);
+		this.overlay?.setLabelScale(s.labelScale);
+		this.applyMotion?.();
+		this.syncFlow();
 		this.syncNebulaTint();
 		this.renderer?.setSpace(s.space);
 		if (this.renderer) this.renderer.twinkleFreq = s.look.twinkle;
@@ -675,6 +816,11 @@ export class GraphController {
 				this.nav?.refresh();
 			}
 		}
+	}
+
+	/** Link lights: only for a selected note, only where the tier can afford a halo, never with reduced motion. */
+	private syncFlow(): void {
+		this.flow?.setEnabled(this.settings.linkFlow && this.tier.nodeHalo && !this.reducedMotion);
 	}
 
 	/** 星云天幕染色 = 当前配色前两组（无导入色时回退哈勃青/紫）；换主题/洗牌/导入后调用 */
@@ -719,7 +865,7 @@ export class GraphController {
 		r.setSpace(p.space); // 星云染色沿用已烘焙纹理（悬停不重烘焙，点击提交才换色）
 		if ((p.surface ?? 'space') !== this.settings.surface) this.applyPreset(p.surface ?? 'space');
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
-		if (theme && this.settings.colorGroups.length > 0) {
+		if (theme && this.settings.colorTheme !== 'imported' && this.settings.colorGroups.length > 0) {
 			const colors = this.themeColors(theme);
 			const temp = this.settings.colorGroups.map((g, i) => ({ ...g, color: colors[i % colors.length] ?? g.color }));
 			this.applyColorFn(makeNodeColorFn(temp));
@@ -946,6 +1092,7 @@ export class GraphController {
 		this.panel?.setPanelTheme(tokens.lightMode ? 'gx-theme-light' : 'gx-theme-dark');
 		this.contentEl.toggleClass('gx-daylight', tokens.lightMode);
 		this.pulses?.setLightMode(tokens.lightMode);
+		this.flow?.setLightMode(tokens.lightMode);
 	}
 
 	/** workspace css-change（由视图转发） */
@@ -960,6 +1107,7 @@ export class GraphController {
 
 	private async importColors(notify: boolean): Promise<void> {
 		const groups = await readGraphColorGroups(this.app);
+		if (this.disposed) return;
 		if (!groups || groups.length === 0) {
 			if (notify) new Notice(t('notice.noColorGroups'));
 			return;
@@ -978,17 +1126,21 @@ export class GraphController {
 	// ---------- 选中 / 聚焦 / 搜索 ----------
 
 	openSearch(): void {
-		new NodeSearchModal(this.app, this.store.data.nodes, (i) => this.selectNode(i, true)).open();
+		const nodes = this.store.data.nodes; // the graph may be rebuilt while the search is open: pick by id
+		new NodeSearchModal(this.app, nodes, (i) => void this.showNote(nodes[i]?.id ?? '')).open();
 	}
 
 	selectNode(index: number, fly: boolean): void {
+		if (this.tight && index >= 0) this.nav?.closeCard(); // the note card needs the room
 		const renderer = this.renderer;
 		const director = this.director;
 		if (!renderer || !director) return;
 		this.requestRender();
-		const changed = this.selected !== index;
+		const id = this.store.data.nodes[index]?.id ?? null;
+		const changed = this.selectedId !== id;
 		this.selected = index;
-		if (changed) this.onNodeEvent?.('select', this.store.data.nodes[index]?.id ?? null);
+		this.selectedId = id;
+		if (changed) this.onNodeEvent?.('select', id);
 		// CSR 邻域 BFS 到设定深度（取代旧 O(全边) 扫描）
 		const { depthOf, linkTier1, linkTier2 } = neighborhood(this.store.adjacency, index, this.settings.selectionDepth);
 		// 一度环：标签与环绕方向只用一度（二度会冲淡质心）
@@ -999,6 +1151,8 @@ export class GraphController {
 			return dd === undefined ? SELECT_DIM.rest : dd === 0 ? SELECT_DIM.self : dd === 1 ? SELECT_DIM.d1 : SELECT_DIM.d2;
 		});
 		renderer.setSelectedLinks(linkTier1, linkTier2);
+		const links = this.store.data.links;
+		this.flow?.setLinks(linkTier1.flatMap((li) => links[li] ?? []), renderer.nodeColorHex(index));
 		this.overlay?.setFocusFilter((i) => depthOf.has(i));
 		this.overlay?.setSelection(index, new Set(ring1));
 		if (fly) {
@@ -1028,8 +1182,10 @@ export class GraphController {
 
 	clearSelection(): void {
 		this.requestRender();
-		if (this.selected >= 0) this.onNodeEvent?.('select', null);
+		if (this.selectedId !== null) this.onNodeEvent?.('select', null);
 		this.selected = -1;
+		this.selectedId = null;
+		this.flow?.setLinks([], '#ffffff');
 		this.overlay?.setSelection(-1, new Set());
 		this.applyTagLens();
 	}
@@ -1099,7 +1255,9 @@ export class GraphController {
 					this.app,
 					nodes,
 					(endIdx) => {
-						const path = shortestPath(this.store.adjacency, startIdx, endIdx);
+						const from = this.indexOfPath(nodes[startIdx]?.id ?? '');
+						const to = this.indexOfPath(nodes[endIdx]?.id ?? '');
+						const path = from < 0 || to < 0 ? [] : shortestPath(this.store.adjacency, from, to);
 						if (path.length < 2) {
 							new Notice(t('notice.noPath'));
 							return;
@@ -1176,7 +1334,7 @@ export class GraphController {
 		const onDblClick = (e: MouseEvent) => {
 			if (e.button !== 0 || this.selected < 0) return;
 			const node = this.store.data.nodes[this.selected];
-			if (node && !node.unresolved && !node.tag) void this.app.workspace.openLinkText(node.id, '', true);
+			if (node && !node.unresolved && !node.tag) this.openNote(node.id);
 		};
 		dom.addEventListener('pointerdown', onDown);
 		dom.addEventListener('pointerup', onUp);
@@ -1212,6 +1370,7 @@ export class GraphController {
 			this.contentEl,
 			() => this.settings.controlScheme,
 			{
+				onLayout: () => this.syncInsets(),
 				onZoomIn: () => this.director?.zoomStep(1),
 				onZoomOut: () => this.director?.zoomStep(-1),
 				onHome: () => this.recenter(),
@@ -1229,12 +1388,18 @@ export class GraphController {
 		const win = this.contentEl.ownerDocument.defaultView ?? window;
 		const q = win.matchMedia('(prefers-reduced-motion: reduce)');
 		const apply = () => {
-			this.reducedMotion = q.matches;
-			if (this.renderer) this.renderer.reducedMotion = q.matches;
-			this.pulses?.setReducedMotion(q.matches);
+			const pref = this.settings.motion;
+			const on = pref === 'reduced' || (pref === 'auto' && q.matches);
+			this.reducedMotion = on;
+			if (this.renderer) this.renderer.reducedMotion = on;
+			if (this.director) this.director.reducedMotion = on;
+			this.pulses?.setReducedMotion(on);
+			this.contentEl.toggleClass('gx-reduced', on);
+			this.syncFlow();
 			this.requestRender();
 		};
 		apply();
+		this.applyMotion = apply;
 		q.addEventListener('change', apply);
 		this.disposeFns.push(() => q.removeEventListener('change', apply));
 	}
@@ -1302,6 +1467,7 @@ export class GraphController {
 		this.visibilityBinding = new WindowVisibilityBinding(this.contentEl, (paused) => {
 			if (this.paused !== paused) this.frameLoop?.resetClock();
 			this.paused = paused;
+			this.store.setSuspended(paused); // a hidden view catches up with one rebuild when shown
 			if (!paused) this.requestRender();
 		});
 		this.rebindVisibility();
@@ -1441,6 +1607,7 @@ export class GraphController {
 			onLanguage: (lang) => this.setLanguage(lang),
 			onPanelWidth: (w) => {
 				this.settings.panelWidth = w;
+				this.syncPane();
 				this.saveSoon();
 			},
 			onReset: () => {
@@ -1480,10 +1647,28 @@ export class GraphController {
 	/** 语言切换后：销毁旧面板、按当前语言重建 */
 	rebuildPanel(): void {
 		this.requestRender();
+		const open = this.panel?.isOpen ?? true;
 		this.panel?.dispose();
 		this.panel = null;
 		this.buildPanel();
 		if (this.nav) this.buildNav(); // labels follow the language
+		this.syncPane();
+		(this.panel as ControlPanel | null)?.setOpen(open);
+	}
+
+	/** Everything the settings page can change at once (reset, Galaxy View import). */
+	reloadSettings(): void {
+		this.syncFromSettings();
+		this.refreshLayoutParams();
+		this.refreshLanguage();
+		if (this.settings.colorGroups.length === 0) void this.importColors(false);
+	}
+
+	/** Texts drawn by this view, after the language changed. */
+	refreshLanguage(): void {
+		this.rebuildPanel();
+		this.syncEmptyState();
+		if (this.selected >= 0) this.selectNode(this.selected, false); // 卡片按新语言重建
 	}
 
 	/** 面板顶栏语言切换（自动 + 六语） */
@@ -1491,8 +1676,7 @@ export class GraphController {
 		this.settings.language = pref;
 		setLang(resolveLang(pref));
 		this.saveSoon();
-		this.rebuildPanel();
-		if (this.selected >= 0) this.selectNode(this.selected, false); // 卡片按新语言重建
+		this.refreshLanguage();
 	}
 
 	/** Push the current physics to the layout and reheat (after a settings import). */
@@ -1508,11 +1692,17 @@ export class GraphController {
 		this.applyPreset();
 		this.governor?.resetWindow(performance.now());
 		this.applyTier(); // 内部按 qualityOverride 重选档 + store.setCaps
-		this.store.setIncludeOrphans(this.settings.showOrphans);
-		this.store.setIncludeUnresolved(this.settings.showUnresolved);
-		this.store.setTagHubs(this.settings.showTagHubs, this.settings.tagHubLimit);
-		this.store.setIncludeTags(this.settings.showTags);
-		this.store.setShowGhostEdges(this.settings.showGhostEdges);
+		const s = this.settings;
+		this.store.batch(() => {
+			this.store.setIncludeOrphans(s.showOrphans);
+			this.store.setIncludeUnresolved(s.showUnresolved);
+			this.store.setTagHubs(s.showTagHubs, s.tagHubLimit);
+			this.store.setIncludeTags(s.showTags);
+			this.store.setShowGhostEdges(s.showGhostEdges);
+			this.store.setHiddenFolders(s.hiddenFolders);
+			this.store.setFilterQuery(s.filterQuery);
+			this.store.setColorGroupsNeedTags(colorGroupsNeedTags(s.colorGroups));
+		});
 		this.applyColorFn();
 		this.renderer?.recolor();
 		this.applyTagLens();
@@ -1523,13 +1713,15 @@ export class GraphController {
 	private showIdleHud(): void {
 		const c = this.counts;
 		this.hudFrames = [];
+		this.panel?.statsEl?.setText(t('hud.notes', { n: c.nodes }));
 		this.panel?.advStatsEl?.setText(`${t('hud.idle')} · ${this.renderer?.drawCalls ?? 0} calls · ${c.nodes}n/${c.links}l · ${t('hud.settled')}`);
 	}
 
 	private updateHud(now: number): void {
 		this.hudFrames.push(now); // 每帧都记（看门狗用），仅文本节流
 		while (this.hudFrames.length > 0 && now - (this.hudFrames[0] ?? 0) > 1000) this.hudFrames.shift();
-		if (now % 500 > 250) return;
+		if (now - this.lastHudAt < 500 && now >= this.lastHudAt) return; // two DOM writes a second, not one per frame
+		this.lastHudAt = now;
 		const c = this.counts;
 		this.panel?.statsEl?.setText(t('hud.notes', { n: c.nodes })); // 头部：只留笔记数
 		this.panel?.advStatsEl?.setText(
@@ -1644,6 +1836,7 @@ export class GraphController {
 		if (this.disposed) return;
 		this.disposed = true;
 		this.tagHubsSoon.cancel();
+		this.filterSoon.cancel();
 		this.store.unload();
 		this.frameLoop?.dispose();
 		this.frameLoop = null;
@@ -1654,11 +1847,16 @@ export class GraphController {
 		this.disposeFns = [];
 		this.maskEl?.remove();
 		this.maskEl = null;
+		this.emptyEl?.remove();
+		this.emptyEl = null;
 		this.restartLayoutAfterReveal = false;
 		this.overlay?.dispose();
 		this.overlay = null;
 		this.pulses?.dispose();
 		this.pulses = null;
+		this.flow?.dispose();
+		this.flow = null;
+		this.applyMotion = null;
 		this.nav?.dispose();
 		this.nav = null;
 		this.indexById = null;

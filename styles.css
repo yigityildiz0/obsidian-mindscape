@@ -1,6 +1,7 @@
 /* Galaxy View — 视图、控制面板、浮层（深空 gx-theme-dark / 晨昼 gx-theme-light） */
 
-.galaxy-view-content {
+/* two classes: Obsidian's own `.workspace-leaf-content .view-content` would win otherwise and bring padding and scrollbars */
+.workspace-leaf-content .galaxy-view-content.view-content {
 	padding: 0;
 	overflow: hidden;
 	position: relative;
@@ -382,7 +383,7 @@
 	font-size: 11px;
 	line-height: 1.5;
 	opacity: 0.65;
-	max-height: 50px;
+	max-height: 4.5em; /* three whole lines */
 	overflow: hidden;
 }
 
@@ -633,16 +634,16 @@
 
 /* ---------- M4 移动端 ---------- */
 
-/* .gx-mobile .gx-card 比 .gx-card 更具体 → 靠选择器特异性覆盖 left/top/transform
+/* .gx-docked .gx-card 比 .gx-card 更具体 → 靠选择器特异性覆盖 left/top/transform
    （JS 已在移动端清掉内联 transform，见 OverlayManager.setSelection） */
-.gx-mobile .gx-card {
+.gx-docked .gx-card {
 	left: 8px;
 	right: 8px;
 	top: auto;
 	/* 自适应：实测 navbar 重叠（--gx-bottom-inset）与 iPhone 横条安全区取大者 */
 	bottom: calc(10px + max(var(--gx-bottom-inset, 0px), env(safe-area-inset-bottom, 0px)));
 	width: auto;
-	max-height: 40vh;
+	max-height: 40%;
 	overflow-y: auto;
 	transform: none;
 }
@@ -1026,28 +1027,38 @@ button.gx-tag-chip.is-active {
 	overflow-wrap: anywhere;
 }
 
-/* Mobile: the selection card owns the bottom edge, so the cluster sits top-right. */
-.gx-mobile .ms-nav {
+/* Phone or narrow pane: the selection card owns the bottom edge, so the cluster sits top-right. */
+.gx-docked .ms-nav {
 	bottom: 45%;
 	align-items: flex-start;
 }
 
-/* Narrow panes: the card stacks above the buttons and takes the full width. */
-@container (max-width: 420px) {
-	.ms-nav {
-		left: 10px;
-		flex-direction: column-reverse;
-		align-items: flex-end;
-	}
+/* The help card stacks below the buttons and takes the full width. */
+.gx-docked.gx-help-open .ms-nav {
+	left: 10px;
+	bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+	flex-direction: column;
+	align-items: flex-end;
+}
 
-	.gx-mobile .ms-nav {
-		flex-direction: column;
-	}
+.gx-docked .ms-nav-card {
+	flex: 0 1 auto;
+	align-self: stretch;
+}
 
-	.ms-nav-card {
-		flex: 0 1 auto;
-		align-self: stretch;
-	}
+/* ... and only one of panel, help and note card is on screen; the folded panel leaves room for the buttons. */
+.gx-docked .galaxy-panel {
+	max-width: calc(100% - 68px);
+}
+
+.gx-docked.gx-panel-open .galaxy-panel {
+	max-width: calc(100% - 20px);
+}
+
+.gx-docked.gx-panel-open .ms-nav,
+.gx-docked.gx-panel-open .gx-card,
+.gx-tight.gx-help-open .gx-card {
+	display: none;
 }
 
 .ms-notice-btn {
@@ -1114,6 +1125,7 @@ button.gx-tag-chip.is-active {
 /* Section headings: the title shrinks with an ellipsis, badges and the restore link stay readable. */
 .gx-section > summary {
 	min-width: 0;
+	flex-wrap: wrap; /* long titles push badge and restore to a second line */
 }
 
 .gx-caret {
@@ -1123,19 +1135,13 @@ button.gx-tag-chip.is-active {
 .gx-sec-title {
 	flex: 0 1 auto;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	max-width: calc(100% - 20px);
 }
 
 .gx-sec-badge,
 .gx-sec-restore {
-	flex: 0 1 auto;
-	min-width: 0;
-	max-width: 50%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	flex: 0 0 auto;
+	max-width: 100%;
 }
 
 /* Navigation blocks: title and action button may stack instead of colliding. */
@@ -1185,9 +1191,6 @@ button.gx-tag-chip.is-active {
 .gx-pcard-name {
 	flex: 1 1 auto;
 	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 /* Custom presets: keep the name clear of the hover menu button. */
@@ -1256,6 +1259,16 @@ button.gx-tag-chip.is-active {
 	flex-wrap: wrap;
 }
 
+.gx-daylight .gx-card-depth,
+.gx-daylight .gx-card-depth-mini button {
+	color: rgba(31, 41, 51, 0.7);
+}
+
+.gx-daylight .gx-card-depth-mini button.is-on {
+	background: rgba(80, 104, 214, 0.18);
+	color: #1f2933;
+}
+
 /* Opening mask */
 .gx-mask-text,
 .gx-mask-btn {
@@ -1289,25 +1302,25 @@ button.gx-tag-chip.is-active {
 
 /* Labels: 12 px floor, fade in when they appear, fade out when they yield to another label. */
 .gx-label {
-	font-size: 12px;
+	font-size: calc(12px * var(--gx-label-scale, 1));
 	letter-spacing: 0.01em;
 	animation: gx-fade-in 220ms ease-out;
 	transition: opacity 180ms ease-out;
 }
 
 .gx-label-neighbor {
-	font-size: 12px;
+	font-size: calc(12px * var(--gx-label-scale, 1));
 }
 
 .gx-label-hover {
-	font-size: 13.5px;
+	font-size: calc(13.5px * var(--gx-label-scale, 1));
 }
 
-.gx-label-t0 { font-size: 12px; }
-.gx-label-t1 { font-size: 12.5px; }
-.gx-label-t2 { font-size: 13px; }
-.gx-label-t3 { font-size: 14px; }
-.gx-label-t4 { font-size: 15px; }
+.gx-label-t0 { font-size: calc(12px * var(--gx-label-scale, 1)); }
+.gx-label-t1 { font-size: calc(12.5px * var(--gx-label-scale, 1)); }
+.gx-label-t2 { font-size: calc(13px * var(--gx-label-scale, 1)); }
+.gx-label-t3 { font-size: calc(14px * var(--gx-label-scale, 1)); }
+.gx-label-t4 { font-size: calc(15px * var(--gx-label-scale, 1)); }
 
 /* Only the start value is given: the animation eases into whatever opacity the label holds. */
 @keyframes gx-fade-in {
@@ -1490,4 +1503,64 @@ button.gx-tag-chip,
 	.gx-seg button {
 		transition: none;
 	}
+}
+
+/* ---------- 1.2: empty and error states, reduced motion setting, settings page ---------- */
+.gx-empty {
+	position: absolute;
+	inset: 0;
+	z-index: 6;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 24px;
+	text-align: center;
+	pointer-events: none;
+	color: rgba(222, 229, 250, 0.92);
+}
+
+.gx-empty.is-error {
+	pointer-events: auto;
+	color: var(--text-normal);
+	background: var(--background-primary);
+}
+
+.gx-daylight .gx-empty {
+	color: var(--text-normal);
+}
+
+.gx-empty-title {
+	font-size: 16px;
+	font-weight: 600;
+}
+
+.gx-empty-text {
+	max-width: 420px;
+	font-size: 13px;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+	opacity: 0.85;
+}
+
+.gx-empty .gx-mask-btn {
+	margin-top: 8px;
+}
+
+.gx-reduced .gx-label,
+.gx-reduced .gx-mask,
+.gx-reduced .gx-card,
+.gx-reduced .gx-panel {
+	transition: none;
+	animation: none;
+}
+
+.ms-setting .setting-item-info {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.ms-setting-reset.is-default {
+	visibility: hidden;
 }

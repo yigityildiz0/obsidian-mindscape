@@ -1,3 +1,4 @@
+import { placeCard } from './paneLayout';
 import type { App } from 'obsidian';
 import { TFile, getAllTags } from 'obsidian';
 import type { GraphData, GraphNode } from '../types';
@@ -58,6 +59,9 @@ export class OverlayManager {
 	private hubBudget = 14;
 	private neighborBudget = 20;
 	private mobileCard = false;
+	private insetLeft = 8;
+	private insetRight = 8;
+	private labelScale = 1;
 	private adaptiveLabels = false;
 	private rankedLabels: { index: number; node: GraphNode }[] = [];
 	private lastAdaptiveRefresh = -Infinity;
@@ -77,14 +81,34 @@ export class OverlayManager {
 	}
 
 	/** 质量档位预算；卡片切底部抽屉模式（移动端） */
-	setBudgets(hub: number, neighbor: number, mobileCard: boolean): void {
+	setBudgets(hub: number, neighbor: number): void {
 		this.hubBudget = hub;
 		this.neighborBudget = neighbor;
-		this.mobileCard = mobileCard;
 		this.rebuildHubLabels();
 	}
 
-	setData(data: GraphData, graphRadius: number): void {
+	/** Phones and narrow panes: the card is a sheet at the bottom instead of following its node. */
+	setDocked(docked: boolean): void {
+		if (this.mobileCard === docked) return;
+		this.mobileCard = docked;
+		this.cardPos = null;
+		const node = this.data?.nodes[this.cardIndex];
+		if (!node) return;
+		if (docked) {
+			this.refreshBottomInset();
+			this.card.style.removeProperty('transform');
+		}
+		this.buildCard(node, this.cardIndex); // dragging differs between the two
+	}
+
+	/** Pixels the panel (left) and the navigation cluster (right) take from the card. */
+	setInsets(left: number, right: number): void {
+		this.insetLeft = left;
+		this.insetRight = right;
+	}
+
+	/** `selected` = index of the still selected node in the new data (-1 = none): its card keeps the place it was dragged to. */
+	setData(data: GraphData, graphRadius: number, selected = -1): void {
 		this.data = data;
 		this.graphRadius = graphRadius;
 		this.rankedLabels = [...data.nodes.entries()]
@@ -94,7 +118,20 @@ export class OverlayManager {
 		this.rebuildHubLabels();
 		// 数据重建后旧索引失效，清掉依赖索引的状态
 		this.setHover(-1);
+		const cardPos = this.cardPos;
 		this.setSelection(-1, new Set());
+		if (selected >= 0) {
+			this.cardIndex = selected;
+			this.cardPos = cardPos;
+		}
+	}
+
+	/** User text size: CSS scales the glyphs, the collision boxes use the same factor. */
+	setLabelScale(scale: number): void {
+		if (scale === this.labelScale) return;
+		this.labelScale = scale;
+		this.root.setCssProps({ '--gx-label-scale': String(scale) });
+		this.lastAdaptiveRefresh = -Infinity;
 	}
 
 	setAdaptiveLabels(enabled: boolean): void {
@@ -160,7 +197,7 @@ export class OverlayManager {
 			const p = this.renderer.projectNode(candidate.index, w, h);
 			if (p.behind || p.x < 4 || p.x > w - 4 || p.y < 30 || p.y > h - 4) continue;
 			const tier = adaptiveLabelTier(candidate.node.degree, maxDegree);
-			const box = labelBox(candidate.node.name, p.x, p.y, ADAPTIVE_TIER_PX[tier]);
+			const box = labelBox(candidate.node.name, p.x, p.y, ADAPTIVE_TIER_PX[tier] * this.labelScale);
 			if (occupied.some((other) => labelBoxesOverlap(box, other))) continue;
 			occupied.push(box);
 			selected.push({ ...candidate, major: rank < this.hubBudget, tier });
@@ -197,7 +234,7 @@ export class OverlayManager {
 	 */
 	private refreshBottomInset(): void {
 		let inset = 0;
-		const navbar = activeDocument.querySelector('.mobile-navbar');
+		const navbar = this.root.ownerDocument.querySelector('.mobile-navbar');
 		if (navbar) {
 			const nb = navbar.getBoundingClientRect();
 			const ce = this.root.getBoundingClientRect();
@@ -283,7 +320,7 @@ export class OverlayManager {
 		const stats = body.createDiv({ cls: 'gx-card-stats' });
 		// 用原生 Intl 而非 obsidian 的 moment（后者类型松散会触发 no-unsafe-* 告警）
 		const mdate = tfile
-			? ` · ${new Date(tfile.stat.mtime).toLocaleDateString(getLang() === 'zh' ? 'zh-CN' : 'en', { year: 'numeric', month: 'short', day: 'numeric' })}`
+			? ` · ${new Date(tfile.stat.mtime).toLocaleDateString(getLang(), { year: 'numeric', month: 'short', day: 'numeric' })}`
 			: '';
 		// 标签节点：显示「N 篇笔记」（= 带此 tag 的笔记数）而非反链/出链
 		stats.setText(node.tag ? t('card.tagNotes', { n: node.degree }) : t('card.stats', { in: node.inDegree, out: node.outDegree }) + mdate);
@@ -397,9 +434,16 @@ export class OverlayManager {
 			// 未手动拖动时才自动跟随节点投影
 			const p = this.renderer.projectNode(this.cardIndex, w, h);
 			if (!p.behind) {
-				const flip = p.x + 296 > w;
-				const x = flip ? p.x - 296 : p.x + 16;
-				const y = Math.min(Math.max(p.y - 40, 12), Math.max(h - this.card.clientHeight - 12, 12));
+				const { x, y } = placeCard({
+					x: p.x,
+					y: p.y,
+					paneW: w,
+					paneH: h,
+					cardW: this.card.offsetWidth,
+					cardH: this.card.offsetHeight,
+					left: this.insetLeft,
+					right: this.insetRight,
+				});
 				this.card.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
 			}
 		}
@@ -412,7 +456,7 @@ export class OverlayManager {
 	 */
 	private claim(index: number, x: number, y: number, px: number, wasShown: boolean): boolean {
 		const box = (this.boxPool[this.boxCount] ??= { left: 0, top: 0, right: 0, bottom: 0 });
-		labelBox(this.data.nodes[index]?.name ?? '', x, y, px, box);
+		labelBox(this.data.nodes[index]?.name ?? '', x, y, px * this.labelScale, box);
 		const mx = wasShown ? LABEL_KEEP_MARGIN_X : 0;
 		const my = wasShown ? LABEL_KEEP_MARGIN_Y : 0;
 		for (let i = 0; i < this.boxCount; i++) {
