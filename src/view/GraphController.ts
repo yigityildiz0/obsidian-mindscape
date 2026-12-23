@@ -18,9 +18,9 @@ import { MainThreadForceLayout } from '../layout/MainThreadForceLayout';
 import { WorkerForceLayout } from '../layout/WorkerForceLayout';
 import { AggregateRenderer } from '../render/AggregateRenderer';
 import { makeNodeColorFn, makeTagColorFn, fallbackColorFn, assignFolderHues, folderCoveredByGroups, colorGroupsNeedTags, type NodeColorFn } from '../render/palette';
-import { DAYLIGHT, DEEP_SPACE, inkTokens, paperTokens } from '../render/presets';
+import { tokensForThemeMode } from '../render/presets';
 import type { VisualTokens } from '../render/presets';
-import type { Surface } from '../settings';
+import type { Surface, ThemeMode } from '../settings';
 import { PulseLayer } from '../render/PulseLayer';
 import { FlowLayer } from '../render/FlowLayer';
 import { NavCluster } from '../overlay/NavCluster';
@@ -811,6 +811,7 @@ export class GraphController {
 		if (this.director) {
 			this.director.cruiseEnabled = s.cruise;
 			this.director.cruiseSpeed = s.cruiseSpeed;
+			this.director.cruiseMode = s.cruiseMode;
 			if (this.director.controlScheme !== s.controlScheme) {
 				this.director.setControlScheme(s.controlScheme);
 				this.nav?.refresh();
@@ -841,7 +842,7 @@ export class GraphController {
 		this.settings.activePreset = p.id;
 		this.settings.surface = p.surface ?? 'space';
 		this.applySettings(); // 含 setStarfieldEnabled
-		this.applyPreset(); // surface tokens (paper / ink / space)
+		this.applyPreset(); // global themeMode applies across every preset
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
 		// Imported per-note colors win: a preset must not repaint them with a palette.
 		if (theme && this.settings.colorTheme !== 'imported') this.applyColorTheme(theme); // 套用并持久化配色
@@ -863,7 +864,6 @@ export class GraphController {
 		r.setSizeMode(p.look.sizeBy);
 		r.setStarfieldEnabled(p.starfield);
 		r.setSpace(p.space); // 星云染色沿用已烘焙纹理（悬停不重烘焙，点击提交才换色）
-		if ((p.surface ?? 'space') !== this.settings.surface) this.applyPreset(p.surface ?? 'space');
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
 		if (theme && this.settings.colorTheme !== 'imported' && this.settings.colorGroups.length > 0) {
 			const colors = this.themeColors(theme);
@@ -1052,47 +1052,74 @@ export class GraphController {
 	private tokenCache: { key: string; tokens: VisualTokens } | null = null;
 
 	/**
-	 * Tokens for a surface: 'space' = upstream visual mode (deep space / match theme);
-	 * 'paper' and 'ink' read the Obsidian theme's CSS variables so they follow light/dark themes.
+	 * Tokens for the global theme mode (applies across the left panel, overlays, and every preset).
 	 */
-	private tokensFor(surface: Surface): VisualTokens {
-		const body = this.contentEl.ownerDocument.body; // 用视图自己窗口的主题（支持弹出窗口）
-		if (surface === 'space') {
-			const isDark = body.hasClass('theme-dark');
-			return this.settings.preset === 'deep-space' || isDark ? DEEP_SPACE : DAYLIGHT;
+	private tokensFor(_surface?: Surface): VisualTokens {
+		const mode: ThemeMode = this.settings.themeMode;
+		const tint = this.settings.themeTint;
+		const key = `${mode}|${tint}`;
+		if (this.tokenCache?.key !== key) {
+			this.tokenCache = { key, tokens: tokensForThemeMode(mode, tint) };
 		}
-		const css = this.viewStyle();
-		const bg = css.getPropertyValue('--background-primary');
-		const text = css.getPropertyValue('--text-normal');
-		const key = `${surface}|${bg}|${text}`;
-		if (this.tokenCache?.key !== key) this.tokenCache = { key, tokens: surface === 'paper' ? paperTokens(bg, text) : inkTokens(bg, text) };
 		return this.tokenCache.tokens;
 	}
 
-	/** Computed style of the view in its own window (popout-safe). */
-	private viewStyle(): CSSStyleDeclaration {
-		return (this.contentEl.ownerDocument.defaultView ?? window).getComputedStyle(this.contentEl);
-	}
-
-	/** Theme palette; 'mono' is rebuilt from the theme's --text-normal so ink follows light/dark. */
+	/** Theme palette; 'mono' follows the active Mindscape theme contrast. */
 	private themeColors(theme: ColorTheme): string[] {
 		if (theme.id !== 'mono') return theme.colors;
-		const css = this.viewStyle();
-		const base = new Color(css.getPropertyValue('--text-normal').trim() || '#bbbbbb');
-		const bg = new Color(css.getPropertyValue('--background-primary').trim() || '#1e1e1e');
+		const tokens = this.tokensFor();
+		const base = new Color(tokens.panelCss?.panelText ?? (tokens.lightMode ? '#141c2b' : '#eef2fb'));
+		const bg = new Color(tokens.background);
 		return [0, 0.18, 0.32, 0.1, 0.25, 0.4, 0.05, 0.22, 0.36].map((k) => `#${base.clone().lerp(bg, k).getHexString()}`);
 	}
 
-	/** preset + surface + app 主题 → tokens（adaptive 深色与深空共用场景） */
+	/** Apply global theme mode tokens to WebGL scene, panel, labels, card, and nav cluster. */
 	applyPreset(surface: Surface = this.settings.surface): void {
 		if (!this.renderer) return;
 		this.requestRender();
 		const tokens = this.tokensFor(surface);
 		this.renderer.applyTokens(tokens, this.settings.bloom.strength);
-		this.panel?.setPanelTheme(tokens.lightMode ? 'gx-theme-light' : 'gx-theme-dark');
+		this.panel?.setPanelTheme(tokens.panelClass);
 		this.contentEl.toggleClass('gx-daylight', tokens.lightMode);
+		this.contentEl.toggleClass('gx-oled', tokens.id === 'oled');
+		this.contentEl.toggleClass('gx-tinted', tokens.id === 'tinted-light');
+		if (tokens.panelCss) {
+			const c = tokens.panelCss;
+			this.contentEl.setCssProps({
+				'--gx-panel-bg': c.panelBg,
+				'--gx-panel-border': c.panelBorder,
+				'--gx-panel-card': c.panelCardBg,
+				'--gx-panel-input': c.panelInputBg,
+				'--gx-accent': c.panelAccent,
+				'--gx-accent-soft': c.panelAccentSoft,
+				'--gx-panel-text': c.panelText,
+				'--gx-panel-muted': c.panelMuted,
+				'--gx-panel-shadow': c.panelShadow,
+				'--gx-card-bg': c.cardBg,
+				'--gx-card-border': c.cardBorder,
+				'--gx-label-color': c.labelColor,
+				'--gx-label-shadow': c.labelShadow,
+			});
+		}
 		this.pulses?.setLightMode(tokens.lightMode);
 		this.flow?.setLightMode(tokens.lightMode);
+	}
+
+	/** Position cache size readout (bytes + entry count). */
+	getCacheStats(): { entries: number; bytes: number } {
+		const cache = this.settings.positionCache;
+		const entries = Object.keys(cache).length;
+		const bytes = entries === 0 ? 0 : new TextEncoder().encode(JSON.stringify(cache)).length;
+		return { entries, bytes };
+	}
+
+	clearPositionCache(): void {
+		this.settings.positionCache = {};
+		this.saveNow();
+		this.panel?.refreshStorage();
+		this.initLayout(0.6);
+		this.wasSettled = false;
+		this.requestRender();
 	}
 
 	/** workspace css-change（由视图转发） */
@@ -1530,6 +1557,34 @@ export class GraphController {
 				if (this.director) this.director.cruiseEnabled = on;
 				this.saveSoon();
 			},
+			onCruiseMode: (mode) => {
+				this.settings.cruiseMode = mode;
+				if (this.director) this.director.cruiseMode = mode;
+				this.requestRender();
+				this.saveSoon();
+			},
+			onThemeMode: (mode) => {
+				this.settings.themeMode = mode;
+				this.tokenCache = null;
+				this.applyPreset();
+				if (this.settings.colorTheme === 'mono') {
+					const mono = COLOR_THEMES.find((th) => th.id === 'mono');
+					if (mono) this.applyColorTheme(mono);
+				}
+				this.saveSoon();
+			},
+			onThemeTint: (hex) => {
+				this.settings.themeTint = hex;
+				this.tokenCache = null;
+				this.applyPreset();
+				if (this.settings.colorTheme === 'mono') {
+					const mono = COLOR_THEMES.find((th) => th.id === 'mono');
+					if (mono) this.applyColorTheme(mono);
+				}
+				this.saveSoon();
+			},
+			getCacheStats: () => this.getCacheStats(),
+			onClearCache: () => this.clearPositionCache(),
 			onPresetHover: (p) => this.previewStylePreset(p),
 			onPresetHoverEnd: () => this.endStylePreview(),
 			onSavePreset: () => this.saveCurrentAsPreset(),
@@ -1616,16 +1671,21 @@ export class GraphController {
 				const galaxy = STYLE_PRESETS.find((p) => p.id === 'galaxy');
 				this.settings.cruise = DEFAULT_SETTINGS.cruise;
 				this.settings.cruiseSpeed = DEFAULT_SETTINGS.cruiseSpeed;
+				this.settings.cruiseMode = DEFAULT_SETTINGS.cruiseMode;
+				this.settings.themeMode = DEFAULT_SETTINGS.themeMode;
+				this.settings.themeTint = DEFAULT_SETTINGS.themeTint;
+				this.tokenCache = null;
 				if (galaxy) this.applyStylePreset(galaxy);
 				if (this.director) {
 					this.director.cruiseEnabled = this.settings.cruise;
 					this.director.cruiseSpeed = this.settings.cruiseSpeed;
+					this.director.cruiseMode = this.settings.cruiseMode;
 				}
 			},
 			runScenario: (s) => void this.runScenario(s),
 		}));
-		// a rebuilt panel (language change) must keep the light/dark class of the current tokens
-		if (this.renderer) panel.setPanelTheme(this.renderer.currentTokens.lightMode ? 'gx-theme-light' : 'gx-theme-dark');
+		// a rebuilt panel (language change) must keep the theme class of the current tokens
+		if (this.renderer) panel.setPanelTheme(this.renderer.currentTokens.panelClass);
 		this.refreshQualityStatus();
 	}
 

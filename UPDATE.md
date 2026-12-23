@@ -7,7 +7,7 @@
 {
   "name": "Mindscape", "type": "obsidian-plugin", "plugin_id": "mindscape",
   "repository": "https://github.com/yigityildiz0/obsidian-mindscape",
-  "version": "1.2.0", "tag": "1.2.0",
+  "version": "1.3.0", "tag": "1.3.0",
   "latest_release_api": "https://api.github.com/repos/yigityildiz0/obsidian-mindscape/releases/latest",
   "packages": ["main.js", "manifest.json", "styles.css"], "checksums": null,
   "changelog": "https://github.com/yigityildiz0/obsidian-mindscape/blob/HEAD/CHANGELOG.md"

@@ -1,3 +1,7 @@
+<a id="english"></a>
+
+**English** · [Türkçe](#turkce)
+
 # Mindscape
 
 **Explore your Obsidian vault as a cinematic 3D mindscape, with graph-style controls and live AI agent pulses.**
@@ -35,7 +39,7 @@ flowchart LR
   <sub>Select a note and its neighborhood lights up. All notes in the pictures are invented.</sub>
 </p>
 
-> **New in 1.2.0:** editing notes no longer restarts the layout, large vaults settle about three times faster, light runs along the links of the selected note, the settings page is grouped with a reset button per option, and panel, card and help never cover each other in a narrow pane. [All changes](CHANGELOG.md)
+> **New in 1.3.0:** four global themes (*Soft dark*, *OLED pure black*, *Light*, *Tinted light*) with tint swatches and a custom color picker, five auto-orbit rotation modes (`0.1×–4.0×`) with zero extra GPU cost, position cache size readout with two-click cleanup, reorganized settings, and **18.7× faster** per-note color matching plus **30% faster** warm layout ticks on a 344-note vault. [All changes](CHANGELOG.md)
 
 ## What it does
 
@@ -43,9 +47,11 @@ flowchart LR
 |---|---|
 | **See the whole vault in 3D** | Notes are nodes, links are curved filaments, folders get colors. Works with Markdown notes and `.canvas` boards. |
 | **Move like in the core graph** | Left-drag pans, scroll zooms toward the cursor, right-drag orbits. A nav cluster (zoom, reset, help) sits in the corner. An orbit-first scheme is one setting away. |
+| **Four global themes** | *Soft dark* (bluish-slate glass), *OLED pure black* (`#000000`), *Light* (white), and *Tinted light* — with 5 tint swatches and a custom color picker for *Soft dark* and *Tinted light*. Applies across panel, cards, labels and all 12 presets. |
 | **Twelve presets** | New: Cortex, Synapse, Paper, Ink. From Galaxy View: Galaxy, Spiral, Orbits, Deep Field, Nebula, Minimal, Fireworks, Supernova. Hover to preview, click to apply, save your own. |
 | **Watch agents work** | With Agent Pulse enabled, every file an agent reads or writes lights up. One color per agent, comets along links, rings, halos, heat. |
-| **Fly through it** | Click a node to fly there, search to jump, take the auto-tour (Wander), or pick two notes and fly the shortest link path between them. |
+| **Fly through it** | Click a node to fly there, search to jump, take the auto-tour (Wander), pick two notes for the shortest path, or use 5 auto-orbit rotation modes (`0.1×–4.0×`). |
+| **Cache visibility & cleanup** | See the exact position cache size (`B`/`KB`/`MB`/`GB`) and note count in both the panel (*Advanced*) and settings, with two-click clear. |
 | **Local and private** | No network requests, no telemetry. Details in [Privacy and security](#privacy-and-security). |
 
 <p align="center">
@@ -167,6 +173,33 @@ To check that a release file was built from this repository, run `gh attestation
 
 Everything else (aggregated GPU rendering, Web Worker layout, Tag Lens, Canvas support, filters, mobile tier, tour, cinematic camera) comes from Galaxy View.
 
+### Themes
+
+Pick one global theme in the side panel or under **Settings, Mindscape, Display**. It styles the side panel, node card, labels, navigation buttons, help popover, subtle scrollbars and every style preset consistently.
+
+| Theme | Look | Tint selector |
+|---|---|---|
+| **Soft dark** (default) | Deep bluish-slate translucent glass over a soft dark canvas | 5 swatches + custom color picker |
+| **OLED pure black** | True `#000000` canvas and ultra-dark panel for OLED displays | — |
+| **Light** | Crisp white panel and page with dark ink text | — |
+| **Tinted light** | Soft airy pastel tint across canvas and panel | 5 swatches + custom color picker |
+
+On *Light* and *Tinted light*, glow and deep-space star/nebula layers pause automatically for crisp contrast (a short note appears inside those panel sections). Switching style presets keeps your chosen theme instead of overriding it.
+
+### Auto-orbit rotation modes
+
+Turn on **Idle cruise** (in the panel or settings) to gently orbit around your graph when you stop moving the camera. All five modes use pole-safe basis rotation with zero per-frame allocations and no extra GPU cost.
+
+| Mode | Behavior |
+|---|---|
+| **Horizontal →** (default) | Orbits smoothly to the right around the vertical axis |
+| **Horizontal ←** | Orbits smoothly to the left |
+| **Vertical ↕** | Tilts smoothly over the top and bottom without flipping at the poles |
+| **Diagonal ⤢** | Sweeps along a tilted diagonal axis |
+| **Multi-axis (auto)** | Slowly blends across axes over time for varied motion |
+
+Adjust **Cruise speed** from `0.1×` to `4.0×` in either the side panel or settings. Reduced motion pauses idle cruise automatically.
+
 ### Presets
 
 | Preset | Look |
@@ -196,7 +229,7 @@ Mindscape works fully without Agent Pulse; you just see no pulses.
 - **Tags**: optional Tag Lens, tag colors and top-tag hubs (off by default, no cost while off).
 - **Import 2D colors**: reuses the color groups of your core graph (`path:`, `file:`, `tag:`, `-`, `OR`, parentheses). Runs on first open and by button.
 - **Quality tiers**: Auto, Low, Balanced, High, Ultra (plus Mobile-sim). Auto picks a tier for your graphics card, then trades resolution first and quality second to stay smooth; still scenes stop rendering.
-- **Visual mode**: always-dark deep space, or *Match theme* for light Obsidian themes.
+- **Four global themes**: *Soft dark*, *OLED pure black*, *Light*, and *Tinted light*, with optional tint swatches and custom color picker.
 - **Languages**: English, 中文, Deutsch, Italiano, Español, Português, Türkçe, Français, 日本語, 한국어, Русский, Polski. Auto follows Obsidian.
 
 ## Technical reference
@@ -244,16 +277,23 @@ Everyday tuning (bloom, physics, appearance, backdrop, cruise, tour, filter, tag
 | General | Language | Auto (follows Obsidian) or one of 12 |
 | | Open notes in | New tab, split view or new window |
 | | Follow the active note | The camera flies to the note you open elsewhere. Off by default |
-| Display | Visual mode | Deep space, or match the Obsidian theme |
-| | Starfield, zoom-aware labels | Toggles |
+| Display | Theme | *Soft dark*, *OLED pure black*, *Light*, or *Tinted light* |
+| | Tint color | Shown for *Soft dark* and *Tinted light*; custom hue for panel and backdrop |
+| | Starfield background, zoom-aware labels | Toggles |
 | | Label size | 80 to 160 % |
-| Quality and motion | Rendering quality | Auto, Low, Balanced, High, Ultra, Mobile-sim |
+| Quality and motion | Idle cruise | Drift around the graph after a few seconds without input (off by default) |
+| | Rotation axis | *Horizontal →*, *Horizontal ←*, *Vertical ↕*, *Diagonal ⤢*, *Multi-axis (auto)* |
+| | Cruise speed | `0.1×` to `4.0×` multiplier |
+| | Orbit after clicking a note | Slowly circle a note after flying to it |
 | | Motion | System, Reduced or Full. Reduced stops drifting, twinkling and idle cruise |
 | | Light along links | The flow effect on the selected note |
+| Quality & performance | Rendering quality | Auto, Low, Balanced, High, Ultra, Mobile-sim |
 | Graph contents | Orphan notes, unresolved links, tags, suggested links | Toggles |
-| Controls | Control scheme, orbit after a click, idle cruise | Idle cruise is off by default |
-| Import and reset | Import Galaxy View settings | Only shown when they exist |
+| Controls | Control scheme | *Graph style* (default) or *Orbit first* |
+| Import and reset | Layout position cache | Shows size (`B`/`KB`/`MB`/`GB`) and note count; two-click *Clear cache* |
+| | Import Galaxy View settings | Only shown when they exist |
 | | Reset all | Asks for a second click. Keeps your saved presets and the language |
+| Related projects | Agent Pulse, Orkestra, Galaxy View | Quick links to companion repositories |
 
 A changed option shows a small arrow that puts just that option back to its default.
 
@@ -282,6 +322,16 @@ Median of three runs of the release build in Chrome with an RTX 5070, High quali
 | JavaScript memory | 12.4 MB | 12.0 MB | 35.6 MB | 35.8 MB |
 
 The extra 0.1 to 0.2 ms per frame is the light along the links.
+
+**1.3.0 hot-path microbenchmarks (Node / V8, not browser render):**
+
+| Workload | Before (1.2.0) | After (1.3.0) | Change |
+|---|---|---|---|
+| 346 per-note color groups × 344 notes × 100 recolors | 107.8 ms | 5.8 ms | **18.7× faster** |
+| `folderCoveredByGroups` (50 calls × 346 groups) | — | 0.60 ms total | cached query parser |
+| Barnes-Hut charge force warm tick (344 notes) | 0.47 ms/tick | 0.33 ms/tick | **~30% faster** |
+
+Per-frame rendering, link picking (squared distance) and auto-orbit updates also reuse scratch objects and vectors instead of allocating temporary objects.
 
 ### Public API
 
@@ -379,6 +429,8 @@ Mindscape is maintained by [Yiğit Yıldız](https://github.com/yigityildiz0). L
 
 <a id="turkce"></a>
 
+[English](#english) · **Türkçe**
+
 # Türkçe
 
 **Obsidian kasanı sinematik bir 3D zihin manzarası olarak keşfet: graf tarzı kontroller ve canlı yapay zekâ ajanı nabızlarıyla.**
@@ -392,7 +444,7 @@ Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dön�
   <sub>Bir not seçince çevresi aydınlanır. Görsellerdeki bütün notlar uydurmadır.</sub>
 </p>
 
-> **1.2.0 ile gelenler:** Not düzenlemek yerleşimi artık baştan başlatmıyor, büyük kasalar yaklaşık üç kat hızlı oturuyor, seçili notun bağlantılarında ışık akıyor. Ayar sayfası gruplandı, her seçeneğe varsayılana dönüş düğmesi geldi. Dar bölmede panel, kart ve yardım birbirinin üstüne binmiyor. [Bütün değişiklikler](CHANGELOG.md)
+> **1.3.0 ile gelenler:** Dört genel tema (*Hafif koyu*, *OLED saf siyah*, *Aydınlık*, *Renkli aydınlık*) ile renk tonu seçici, ekran kartına ek yük bindirmeyen beş otomatik dönüş ekseni (`0.1×–4.0×`), konum önbelleği boyut göstergesi ve iki tıklamalı temizleme, yeniden sıralanan ayarlar ve **18,7 kat hızlı** not başı renk eşleştirme ile 344 notta **%30 daha hızlı** yerleşim adımı. [Bütün değişiklikler](CHANGELOG.md)
 
 ## Ne yapar?
 
@@ -400,9 +452,11 @@ Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dön�
 |---|---|
 | **Kasanın tamamını 3D gör** | Notlar düğüm, bağlantılar kıvrımlı iplik olur; klasörler renk alır. Markdown notları ve `.canvas` tuvalleri desteklenir. |
 | **Çekirdek graf gibi gez** | Sol tuşla kaydır, tekerlekle imlece doğru yaklaş, sağ tuşla döndür. Köşede yakınlaştırma, sıfırlama ve yardım düğmeleri bulunur. İstersen döndürme öncelikli düzene geçersin. |
+| **Dört genel tema** | *Hafif koyu* (mavimsi arduvaz cam), *OLED saf siyah* (`#000000`), *Aydınlık* (beyaz) ve *Renkli aydınlık* — *Hafif koyu* ve *Renkli aydınlık* için 5 hazır ton ve özel renk seçici. Panele, kartlara, etiketlere ve 12 ön ayarın tamamına uygulanır. |
 | **On iki ön ayar** | Yeni: Korteks, Sinaps, Kâğıt, Mürekkep. Galaxy View'dan: Galaksi, Sarmal, Yörüngeler, Derin uzay, Bulutsu, Sade, Havai fişek, Süpernova. Üzerine gelince önizler, tıklayınca uygular; kendi ayarını da kaydedebilirsin. |
 | **Ajanları iş başında izle** | Agent Pulse açıkken ajanın okuduğu ya da yazdığı her dosya yanar. Ajan başına bir renk, bağlantılar boyunca kayan kuyruklu yıldızlar, halkalar, haleler, ısı parıltısı. |
-| **İçinde uç** | Düğüme tıklayıp uç, aramayla atla, otomatik tura (Dolaş) çık ya da iki not seçip aralarındaki en kısa bağlantı yolunda uç. |
+| **İçinde uç** | Düğüme tıklayıp uç, aramayla atla, otomatik tura (Dolaş) çık, iki not seçip en kısa yolda uç ya da 5 eksenli otomatik dönüşü (`0.1×–4.0×`) aç. |
+| **Önbellek takibi ve temizlik** | Konum önbelleğinin boyutunu (`B`/`KB`/`MB`/`GB`) ve not sayısını hem panelde (*Gelişmiş*) hem ayarlarda gör, iki tıkla temizle. |
 | **Yerel ve gizli** | Ağ isteği yok, telemetri yok. Ayrıntı: [Gizlilik ve güvenlik](#gizlilik-ve-güvenlik). |
 
 ## Kurulum
@@ -512,6 +566,33 @@ Bir sürüm dosyasının bu depodan derlendiğini doğrulamak için: `gh attesta
 
 Geri kalan her şey (toplu GPU çizimi, Web Worker yerleşimi, Tag Lens, Canvas desteği, filtreler, mobil kademe, tur, sinematik kamera) Galaxy View'dan gelir.
 
+### Temalar
+
+Yan panelden ya da **Ayarlar, Mindscape, Görünüm** altından genel temayı seç. Sol panel, not kartı, etiketler, gezinme düğmeleri, yardım kartı, ince kaydırma çubukları ve 12 ön ayarın tamamı birlikte uyum sağlar.
+
+| Tema | Görünüm | Renk tonu seçici |
+|---|---|---|
+| **Hafif koyu** (varsayılan) | Yumuşak koyu tuval üzerinde mavimsi siyah yarı saydam panel | 5 hazır ton + özel renk seçici |
+| **OLED saf siyah** | OLED ekranlar için gerçek `#000000` tuval ve çok koyu panel | — |
+| **Aydınlık** | Net beyaz panel ve sayfa, koyu metin | — |
+| **Renkli aydınlık** | Hafif renkli, ferah açık tuval ve panel | 5 hazır ton + özel renk seçici |
+
+*Aydınlık* ve *Renkli aydınlık* temalarda net görünüm için parlama ve derin uzay katmanları otomatik kapatılır (ilgili panel bölümlerinde kısa bilgi notu gösterilir). Ön ayar değiştirmek seçtiğin temayı ezmez.
+
+### Otomatik dönüş eksenleri
+
+Kameraya dokunmayınca grafın etrafında yumuşakça dönmesi için **Boşta gezinti**yi aç (panelden ya da ayarlardan). Beş mod da kutup takılması yapmadan, kare başına yeni bellek ayırmadan ve ekran kartına ek yük bindirmeden çalışır.
+
+| Mod | Davranış |
+|---|---|
+| **Yatay →** (varsayılan) | Dikey eksen etrafında sağa doğru yumuşakça döner |
+| **Yatay ←** | Sola doğru yumuşakça döner |
+| **Dikey ↕** | Kutuplarda ters dönmeden yukarıdan aşağıya eğilerek döner |
+| **Çapraz ⤢** | Eğik çapraz eksende süzülür |
+| **Çok eksenli (otomatik)** | Zamanla farklı eksenler arasında yumuşak geçiş yapar |
+
+**Dönüş hızı**nı yan panelde ya da ayarlarda `0.1×` ile `4.0×` arasında değiştirebilirsin. Azaltılmış hareket ayarı açıkken boşta gezinti otomatik durur.
+
 ### Ön ayarlar
 
 | Ön ayar | Görünüm |
@@ -537,7 +618,7 @@ Mindscape, Agent Pulse olmadan da tam çalışır; yalnızca nabız görmezsin.
 - **Etiketler**: isteğe bağlı Tag Lens, etiket renkleri ve en sık etiket merkezleri (varsayılan kapalı, kapalıyken maliyeti yok).
 - **2D renkleri içe aktar**: çekirdek grafındaki renk gruplarını kullanır (`path:`, `file:`, `tag:`, `-`, `OR`, parantez). İlk açılışta ve düğmeyle çalışır.
 - **Kalite kademeleri**: Otomatik, Düşük, Dengeli, Yüksek, En yüksek (ve Mobil benzetimi). Otomatik, ekran kartına göre bir kademe seçer; akıcılık için önce çözünürlüğü, sonra kaliteyi ayarlar. Sahne durunca çizim de durur.
-- **Görsel mod**: hep koyu derin uzay ya da açık Obsidian temaları için *Temaya uy*.
+- **Dört genel tema**: *Hafif koyu*, *OLED saf siyah*, *Aydınlık* ve *Renkli aydınlık*; isteğe bağlı renk tonu ve özel renk seçiciyle.
 - **Diller**: English, 中文, Deutsch, Italiano, Español, Português, Türkçe, Français, 日本語, 한국어, Русский, Polski. Otomatik seçenek Obsidian'ın dilini izler.
 
 ## Teknik başvuru
@@ -587,16 +668,23 @@ Günlük ince ayarlar (parlama, fizik, görünüm, arka plan, gezinti, tur, filt
 | Genel | Dil | Otomatik (Obsidian'ı izler) ya da 12 dilden biri |
 | | Notların açılacağı yer | Yeni sekme, bölünmüş görünüm ya da yeni pencere |
 | | Etkin notu izle | Başka yerde açtığın nota kamera uçar. Varsayılan kapalı |
-| Görünüm | Görsel mod | Derin uzay ya da Obsidian temasına uyum |
-| | Yıldız alanı, yakınlaştırmaya duyarlı etiketler | Aç/kapa düğmeleri |
+| Görünüm | Tema | *Hafif koyu*, *OLED saf siyah*, *Aydınlık* ya da *Renkli aydınlık* |
+| | Renk tonu | *Hafif koyu* ve *Renkli aydınlık* seçiliyken görünür; panel ve arka plan tonu |
+| | Yıldız alanı arka planı, yakınlaştırmaya duyarlı etiketler | Aç/kapa düğmeleri |
 | | Etiket boyutu | %80 ile %160 arası |
-| Kalite ve hareket | İşleme kalitesi | Otomatik, Düşük, Dengeli, Yüksek, En yüksek, Mobil benzetimi |
+| Kalite ve hareket | Boşta gezinti | Birkaç saniye işlem yapılmazsa kamera grafın etrafında süzülür (varsayılan kapalı) |
+| | Dönüş ekseni | *Yatay →*, *Yatay ←*, *Dikey ↕*, *Çapraz ⤢*, *Çok eksenli (otomatik)* |
+| | Dönüş hızı | `0.1×` ile `4.0×` arası hız çarpanı |
+| | Tıklanan notun çevresinde dön | Bir nota uçtuktan sonra kamera onun çevresinde yavaşça döner |
 | | Hareket | Sistem, Azaltılmış ya da Tam. Azaltılmış; süzülmeyi, yıldız kırpışmasını ve boşta gezinmeyi durdurur |
 | | Bağlarda akan ışık | Seçili nottaki akış efekti |
+| Kalite ve performans | İşleme kalitesi | Otomatik, Düşük, Dengeli, Yüksek, En yüksek, Mobil benzetimi |
 | Grafın içeriği | Yetim notlar, çözümsüz bağlantılar, etiketler, önerilen bağlantılar | Aç/kapa düğmeleri |
-| Kontroller | Kontrol düzeni, tıklayınca çevresinde dönme, boşta gezinti | Boşta gezinti varsayılan kapalı |
-| İçe aktarma ve sıfırlama | Galaxy View ayarlarını içe aktar | Yalnızca o ayarlar varsa görünür |
+| Kontroller | Kontrol düzeni | *Graf tarzı* (varsayılan) ya da *Önce döndürme* |
+| İçe aktarma ve sıfırlama | Konum önbelleği | Boyutu (`B`/`KB`/`MB`/`GB`) ve not sayısını gösterir; iki tıkla *Önbelleği temizle* |
+| | Galaxy View ayarlarını içe aktar | Yalnızca o ayarlar varsa görünür |
 | | Tümünü sıfırla | İkinci bir tıklama ister. Kayıtlı ön ayarların ve dilin kalır |
+| İlgili projeler | Agent Pulse, Orkestra, Galaxy View | İlgili GitHub depolarına hızlı bağlantılar |
 
 Değiştirdiğin seçeneğin yanında küçük bir ok belirir; yalnız o seçeneği varsayılana döndürür.
 
@@ -625,6 +713,16 @@ Sürüm derlemesinin üç ölçümünün ortancası: Chrome, RTX 5070, Yüksek k
 | JavaScript belleği | 12,4 MB | 12,0 MB | 35,6 MB | 35,8 MB |
 
 Kare başına 0,1-0,2 ms'lik fark, bağlarda akan ışıktan gelir.
+
+**1.3.0 sıcak yol mikro ölçümleri (Node / V8, tarayıcı çizimi değildir):**
+
+| İş yükü | Önce (1.2.0) | Sonra (1.3.0) | Fark |
+|---|---|---|---|
+| 346 not başı renk grubu × 344 not × 100 yeniden boyama | 107,8 ms | 5,8 ms | **18,7× daha hızlı** |
+| `folderCoveredByGroups` (50 çağrı × 346 grup) | — | toplam 0,60 ms | önbellekli sorgu ayrıştırma |
+| Barnes-Hut itme kuvveti adımı (344 not) | 0,47 ms/adım | 0,33 ms/adım | **~%30 daha hızlı** |
+
+Kare başına çizim, düğüm seçme (kare mesafe hesabı) ve otomatik dönüş güncellemeleri de geçici nesne oluşturmak yerine ayrılmış tampon ve vektörleri yeniden kullanır.
 
 ### Herkese açık API
 

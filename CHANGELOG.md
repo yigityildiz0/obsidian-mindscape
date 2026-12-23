@@ -2,6 +2,23 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-23
+
+### Added
+- **Four global themes** that apply across the side panel, node card, labels, navigation cluster, help card and every style preset: *Soft dark* (bluish-slate glass), *OLED pure black* (true `#000000` canvas and ultra-dark panel), *Light* (crisp white panel and page) and *Tinted light* (soft airy tint).
+- **Tint color selector**: five curated swatches plus a custom color picker for *Soft dark* and *Tinted light* themes.
+- **Five auto-orbit rotation modes**: *Horizontal →*, *Horizontal ←*, *Vertical ↕*, *Diagonal ⤢* and *Multi-axis (auto)*, with an expanded speed range (`0.1×–4.0×`) and zero pole flips or extra GPU cost.
+- **Position cache size and cleanup**: live readout (B / KB / MB / GB and note count) plus two-click *Clear cache* inside both the panel's *Advanced* section and the settings page.
+
+### Changed
+- Redesigned the side panel with unified surface tokens, custom subtle scrollbars, clear light-theme notes inside Glow and Deep-space sections, and consistent styling across all 12 presets.
+- Reorganized the settings page into clearer groups: *Display*, *Quality and motion* (now with idle cruise, rotation axis and speed), *Quality & performance*, *Graph contents*, *Controls*, and *Import and reset*.
+
+### Performance
+- Per-note color group matching uses an exact-path map fast path with cached parsed queries while preserving strict top-to-bottom precedence (measured **18.7× faster** on 346 per-note color groups across 344 notes: `107.8 ms → 5.8 ms` for 100 recolors).
+- Pre-sized octree buffers in the 3D Barnes-Hut charge force cut warm layout tick time on a 344-note vault by **30%** (`0.47 ms → 0.33 ms/tick`).
+- Eliminated per-node and per-frame temporary allocations in `recolor`, `buildSelLayer`, `setHoverLinks`, `pickNearest` (squared distance) and `CameraDirector` cruise updates.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

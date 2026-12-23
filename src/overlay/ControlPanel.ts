@@ -1,6 +1,6 @@
 import { Menu, Platform } from 'obsidian';
-import type { GalaxySettings } from '../settings';
-import { DEFAULT_SETTINGS } from '../settings';
+import type { CruiseMode, GalaxySettings, ThemeMode } from '../settings';
+import { CRUISE_MODES, DEFAULT_SETTINGS, THEME_MODES, THEME_TINT_SWATCHES, formatBytes } from '../settings';
 import type { StylePreset } from '../render/stylePresets';
 import { STYLE_PRESETS } from '../render/stylePresets';
 import type { ColorTheme } from '../render/colorThemes';
@@ -23,6 +23,11 @@ export interface ControlPanelCallbacks {
 	onSpace: () => void;
 	onCruise: (on: boolean) => void;
 	onCruiseSpeed: () => void;
+	onCruiseMode: (mode: CruiseMode) => void;
+	onThemeMode: (mode: ThemeMode) => void;
+	onThemeTint: (hex: string) => void;
+	getCacheStats: () => { entries: number; bytes: number };
+	onClearCache: () => void;
 	onStylePreset: (p: StylePreset) => void;
 	onPresetHover: (p: StylePreset) => void;
 	onPresetHoverEnd: () => void;
@@ -113,6 +118,13 @@ export class ControlPanel {
 	private body: HTMLElement;
 	private sliders: Slider[] = [];
 	private cruiseBtn: HTMLButtonElement | null = null;
+	private cruiseModeSel: HTMLSelectElement | null = null;
+	private themeModeBtns: Partial<Record<ThemeMode, HTMLButtonElement>> = {};
+	private tintRow: HTMLElement | null = null;
+	private tintInput: HTMLInputElement | null = null;
+	private tintSwatches: HTMLButtonElement[] = [];
+	private cacheInfoEl: HTMLElement | null = null;
+	private lightNotes: HTMLElement[] = [];
 	private unresolvedBtn: HTMLButtonElement | null = null;
 	private orphanBtn: HTMLButtonElement | null = null;
 	private tagBtn: HTMLButtonElement | null = null;
@@ -177,6 +189,9 @@ export class ControlPanel {
 		const row1 = body.createDiv({ cls: 'galaxy-panel-row' });
 		row1.createEl('button', { text: t('panel.search') }).addEventListener('click', cb.onSearch);
 		row1.createEl('button', { text: t('panel.recenter') }).addEventListener('click', cb.onRecenter);
+
+		// —— Tema (genel; tüm ön ayarlara uygulanır) ——
+		this.buildThemeBar(body, cb);
 
 		// —— 外观区 ——
 		body.createDiv({ cls: 'gx-zone-h', text: t('zone.look') });
@@ -261,6 +276,8 @@ export class ControlPanel {
 
 		// 深空背景（v0.4）：星点天幕开关 + 三个形态层滑杆（0=关），可自由叠加组合
 		const spaceSec = section(SEC.space, 'panel.sec.space', 'space');
+		const spaceLightNote = spaceSec.createDiv({ cls: 'gx-light-note', text: t('theme.lightEffectNote') });
+		this.lightNotes.push(spaceLightNote);
 		const fmtOff = (v: number) => (v < 0.025 ? t('value.off') : v.toFixed(2));
 		this.sliders.push(
 			new Slider(spaceSec, { label: t('slider.space.nebula'), min: 0, max: 1, step: 0.05, defaultValue: d.space.nebula, get: () => s.space.nebula, set: (v) => (s.space.nebula = v), fmt: fmtOff, onInput: () => this.tracked(cb.onSpace) }),
@@ -277,6 +294,8 @@ export class ControlPanel {
 
 		// 辉光
 		const bloomSec = section(SEC.bloom, 'panel.sec.bloom', 'bloom');
+		const bloomLightNote = bloomSec.createDiv({ cls: 'gx-light-note', text: t('theme.lightEffectNote') });
+		this.lightNotes.push(bloomLightNote);
 		this.sliders.push(
 			new Slider(bloomSec, { label: t('slider.bloom.strength'), min: 0, max: 2.5, step: 0.05, defaultValue: d.bloom.strength, get: () => s.bloom.strength, set: (v) => (s.bloom.strength = v), onInput: () => this.tracked(cb.onBloom) }),
 			new Slider(bloomSec, { label: t('slider.bloom.radius'), min: 0, max: 1.2, step: 0.05, defaultValue: d.bloom.radius, get: () => s.bloom.radius, set: (v) => (s.bloom.radius = v), onInput: () => this.tracked(cb.onBloom) }),
@@ -317,7 +336,17 @@ export class ControlPanel {
 			cb.onCruise(s.cruise);
 		});
 		ao.createDiv({ cls: 'gx-nav-sub', text: t('nav.autoOrbitSub') });
-		this.sliders.push(new Slider(ao, { label: t('slider.cruise.speed'), min: 0.2, max: 3, step: 0.1, defaultValue: d.cruiseSpeed, get: () => s.cruiseSpeed, set: (v) => (s.cruiseSpeed = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: cb.onCruiseSpeed }));
+		const modeRow = ao.createDiv({ cls: 'gx-orbit-mode-row' });
+		modeRow.createSpan({ cls: 'gx-orbit-mode-label', text: t('cruise.mode') });
+		const modeSel = modeRow.createEl('select', { cls: 'gx-theme-select gx-orbit-mode-sel', attr: { 'aria-label': t('cruise.mode') } });
+		for (const m of CRUISE_MODES) modeSel.createEl('option', { value: m, text: t(`cruise.mode.${m}`) });
+		modeSel.value = s.cruiseMode;
+		modeSel.addEventListener('change', () => {
+			s.cruiseMode = modeSel.value as CruiseMode;
+			cb.onCruiseMode(s.cruiseMode);
+		});
+		this.cruiseModeSel = modeSel;
+		this.sliders.push(new Slider(ao, { label: t('slider.cruise.speed'), min: 0.1, max: 4, step: 0.1, defaultValue: d.cruiseSpeed, get: () => s.cruiseSpeed, set: (v) => (s.cruiseSpeed = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: cb.onCruiseSpeed }));
 
 		// 漫游：一键氛围自动巡游（移动档隐藏——飞掠较重）
 		if (!Platform.isMobile) {
@@ -374,12 +403,122 @@ export class ControlPanel {
 		advBody.createDiv({ cls: 'gx-sub', text: t('quality.autoSub') });
 		// 未解析/孤儿开关已移至「过滤」分区；标签探索在独立 Tags 分区。
 		this.advStatsEl = advBody.createDiv({ cls: 'gx-adv-stats', text: '…' });
+		const storageBox = advBody.createDiv({ cls: 'gx-storage-row' });
+		this.cacheInfoEl = storageBox.createSpan({ cls: 'gx-storage-info' });
+		const clearCacheBtn = storageBox.createEl('button', { cls: 'gx-textlike gx-storage-btn', text: t('cache.clear') });
+		let clearArmedUntil = 0;
+		clearCacheBtn.addEventListener('click', () => {
+			if (Date.now() > clearArmedUntil) {
+				clearArmedUntil = Date.now() + 4000;
+				clearCacheBtn.setText(t('cache.clearConfirm'));
+				window.setTimeout(() => {
+					if (Date.now() >= clearArmedUntil) clearCacheBtn.setText(t('cache.clear'));
+				}, 4000);
+				return;
+			}
+			clearArmedUntil = 0;
+			clearCacheBtn.setText(t('cache.clear'));
+			cb.onClearCache();
+		});
+		this.refreshStorage();
 		if (__GALAXY_DEV__) {
 			const devRow = advBody.createDiv({ cls: 'galaxy-panel-row' });
 			for (const sc of ['S1', 'S2', 'S3'] as const) devRow.createEl('button', { text: sc }).addEventListener('click', () => cb.runScenario(sc));
 		}
 
+		this.buildThemeState();
 		this.refreshMarkers();
+	}
+
+	// ---------- Tema seçici ----------
+
+	private buildThemeBar(body: HTMLElement, cb: ControlPanelCallbacks): void {
+		const wrap = body.createDiv({ cls: 'gx-theme-bar' });
+		wrap.createDiv({ cls: 'gx-zone-h gx-zone-h-tight', text: t('theme.title') });
+		const seg = wrap.createDiv({ cls: 'gx-seg gx-seg-theme', attr: { role: 'group', 'aria-label': t('theme.title') } });
+		this.themeModeBtns = {};
+		const shortKey: Record<ThemeMode, Parameters<typeof t>[0]> = {
+			'soft-dark': 'theme.short.softDark',
+			oled: 'theme.short.oled',
+			light: 'theme.short.light',
+			'tinted-light': 'theme.short.tintedLight',
+		};
+		const fullKey: Record<ThemeMode, Parameters<typeof t>[0]> = {
+			'soft-dark': 'theme.mode.softDark',
+			oled: 'theme.mode.oled',
+			light: 'theme.mode.light',
+			'tinted-light': 'theme.mode.tintedLight',
+		};
+		for (const mode of THEME_MODES) {
+			const b = seg.createEl('button', {
+				text: t(shortKey[mode]),
+				attr: { title: t(fullKey[mode]), 'aria-pressed': String(this.settings.themeMode === mode) },
+			});
+			b.addEventListener('click', () => {
+				this.settings.themeMode = mode;
+				cb.onThemeMode(mode);
+				this.buildThemeState();
+			});
+			this.themeModeBtns[mode] = b;
+		}
+		const tintRow = wrap.createDiv({ cls: 'gx-tint-row' });
+		tintRow.createSpan({ cls: 'gx-tint-label', text: t('theme.tint') });
+		const swatchWrap = tintRow.createDiv({ cls: 'gx-tint-swatches' });
+		this.tintSwatches = [];
+		for (const hex of THEME_TINT_SWATCHES) {
+			const sw = swatchWrap.createEl('button', {
+				cls: 'gx-tint-swatch',
+				attr: { type: 'button', 'aria-label': hex, title: hex, 'data-color': hex },
+			});
+			sw.style.setProperty('--gx-sw-color', hex);
+			sw.addEventListener('click', () => {
+				this.settings.themeTint = hex;
+				if (this.tintInput) this.tintInput.value = hex;
+				cb.onThemeTint(hex);
+				this.buildThemeState();
+			});
+			this.tintSwatches.push(sw);
+		}
+		const picker = swatchWrap.createEl('input', {
+			cls: 'gx-tint-picker',
+			type: 'color',
+			attr: { 'aria-label': t('theme.tint'), title: t('theme.tintCustom') },
+		});
+		picker.value = this.settings.themeTint;
+		picker.addEventListener('input', () => {
+			const hex = picker.value.toLowerCase();
+			this.settings.themeTint = hex;
+			cb.onThemeTint(hex);
+			this.buildThemeState();
+		});
+		this.tintInput = picker;
+		this.tintRow = tintRow;
+	}
+
+	private buildThemeState(): void {
+		const mode = this.settings.themeMode;
+		const isLight = mode === 'light' || mode === 'tinted-light';
+		for (const m of THEME_MODES) {
+			const b = this.themeModeBtns[m];
+			if (!b) continue;
+			const on = m === mode;
+			b.toggleClass('is-on', on);
+			b.setAttribute('aria-pressed', String(on));
+		}
+		const showTint = mode === 'soft-dark' || mode === 'tinted-light';
+		this.tintRow?.toggleClass('is-hidden', !showTint);
+		const curTint = this.settings.themeTint.toLowerCase();
+		if (this.tintInput && this.tintInput.value.toLowerCase() !== curTint) this.tintInput.value = curTint;
+		for (const sw of this.tintSwatches) {
+			sw.toggleClass('is-on', (sw.dataset.color ?? '').toLowerCase() === curTint);
+		}
+		for (const el of this.lightNotes) el.toggleClass('is-hidden', !isLight);
+	}
+
+	refreshStorage(): void {
+		if (!this.cacheInfoEl) return;
+		const { entries, bytes } = this.cb.getCacheStats();
+		this.cacheInfoEl.setText(t('cache.size', { size: formatBytes(bytes), n: entries }));
 	}
 
 	// ---------- 预设 ----------
@@ -806,6 +945,9 @@ export class ControlPanel {
 		for (const sl of this.sliders) sl.refresh();
 		this.cruiseBtn?.setText(this.settings.cruise ? '●' : '○');
 		this.cruiseBtn?.toggleClass('is-on', this.settings.cruise);
+		if (this.cruiseModeSel) this.cruiseModeSel.value = this.settings.cruiseMode;
+		this.buildThemeState();
+		this.refreshStorage();
 		this.unresolvedBtn?.setText(this.unresolvedLabel());
 		this.orphanBtn?.setText(this.orphanLabel());
 		this.tagBtn?.setText(this.tagLabel());
@@ -892,9 +1034,8 @@ export class ControlPanel {
 		this.setOpen(!docked && this.wideOpen);
 	}
 
-	setPanelTheme(cls: 'gx-theme-dark' | 'gx-theme-light'): void {
-		this.root.removeClass('gx-theme-dark');
-		this.root.removeClass('gx-theme-light');
+	setPanelTheme(cls: 'gx-theme-dark' | 'gx-theme-oled' | 'gx-theme-light' | 'gx-theme-tinted'): void {
+		this.root.removeClass('gx-theme-dark', 'gx-theme-oled', 'gx-theme-light', 'gx-theme-tinted');
 		this.root.addClass(cls);
 	}
 

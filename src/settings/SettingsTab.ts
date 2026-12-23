@@ -6,12 +6,12 @@ import type MindscapePlugin from '../main';
 import { VIEW_TYPE_MINDSCAPE } from '../constants';
 import { GalaxyView } from '../view/GalaxyView';
 import type { GalaxySettings } from '../settings';
-import { DEFAULT_SETTINGS, LABEL_SCALE, resetSettings } from '../settings';
+import { CRUISE_MODES, DEFAULT_SETTINGS, LABEL_SCALE, THEME_MODES, formatBytes, resetSettings } from '../settings';
 import { resolveLang, setLang, t, LANGS } from '../i18n';
 import type { LangPref } from '../i18n';
 
 type KeysOf<T> = { [K in keyof GalaxySettings]: GalaxySettings[K] extends T ? K : never }[keyof GalaxySettings];
-type ChoiceKey = 'language' | 'openIn' | 'preset' | 'qualityOverride' | 'motion' | 'controlScheme';
+type ChoiceKey = 'language' | 'openIn' | 'preset' | 'qualityOverride' | 'motion' | 'controlScheme' | 'themeMode' | 'cruiseMode';
 
 /** The reset button asks for a second click within this time. */
 const CONFIRM_MS = 4000;
@@ -226,8 +226,82 @@ export class GalaxySettingTab extends PluginSettingTab {
 		});
 	}
 
+	private tintRow(): SettingDefinitionRender {
+		return this.row(t('theme.tint'), t('theme.tint.desc'), (row) => {
+			const s = this.plugin.settings;
+			let refresh = () => {};
+			row.addColorPicker((cp) => {
+				cp.setValue(s.themeTint).onChange((v) => {
+					s.themeTint = v.toLowerCase();
+					refresh();
+					void this.commit();
+				});
+				refresh = this.addReset(row, () => s.themeTint === DEFAULT_SETTINGS.themeTint, () => {
+					cp.setValue(DEFAULT_SETTINGS.themeTint);
+					s.themeTint = DEFAULT_SETTINGS.themeTint;
+					refresh();
+					void this.commit();
+				});
+			});
+		});
+	}
+
+	private cruiseSpeedRow(): SettingDefinitionRender {
+		return this.row(t('slider.cruise.speed'), t('set.cruiseSpeed.desc'), (row) => {
+			const s = this.plugin.settings;
+			const val = row.controlEl.createSpan({ cls: 'ms-setting-val', text: `${s.cruiseSpeed.toFixed(1)}×` });
+			let refresh = () => {};
+			row.addSlider((sl) => {
+				sl.setLimits(0.1, 4, 0.1)
+					.setValue(s.cruiseSpeed)
+					.onChange((v) => {
+						s.cruiseSpeed = Number(v.toFixed(1));
+						val.setText(`${s.cruiseSpeed.toFixed(1)}×`);
+						refresh();
+						void this.commit();
+					});
+				refresh = this.addReset(row, () => s.cruiseSpeed === DEFAULT_SETTINGS.cruiseSpeed, () => {
+					sl.setValue(DEFAULT_SETTINGS.cruiseSpeed);
+					val.setText(`${DEFAULT_SETTINGS.cruiseSpeed.toFixed(1)}×`);
+				});
+			});
+		});
+	}
+
+	private cacheRow(): SettingDefinitionRender {
+		const cache = this.plugin.settings.positionCache;
+		const entries = Object.keys(cache).length;
+		const bytes = entries === 0 ? 0 : new TextEncoder().encode(JSON.stringify(cache)).length;
+		return this.row(t('cache.title'), t('cache.size', { size: formatBytes(bytes), n: entries }), (row) => {
+			row.addButton((b) => {
+				let armedUntil = 0;
+				b.setButtonText(t('cache.clear'));
+				b.onClick(() => {
+					if (Date.now() > armedUntil) {
+						armedUntil = Date.now() + CONFIRM_MS;
+						b.setButtonText(t('cache.clearConfirm'));
+						window.setTimeout(() => {
+							if (Date.now() >= armedUntil) b.setButtonText(t('cache.clear'));
+						}, CONFIRM_MS);
+						return;
+					}
+					this.plugin.settings.positionCache = {};
+					void this.plugin.saveSettings();
+					this.eachView((v) => v.controller?.clearPositionCache());
+					this.redraw();
+				});
+			});
+		});
+	}
+
 	private page(): (SettingDefinitionRender | SettingDefinitionGroup)[] {
 		const group = (heading: string, items: SettingDefinitionRender[]): SettingDefinitionGroup => ({ type: 'group', heading, items });
+		const themeLabels: Record<(typeof THEME_MODES)[number], Parameters<typeof t>[0]> = {
+			'soft-dark': 'theme.mode.softDark',
+			oled: 'theme.mode.oled',
+			light: 'theme.mode.light',
+			'tinted-light': 'theme.mode.tintedLight',
+		};
 		return [
 			// general options stay at the top without a heading (Obsidian plugin guidelines)
 			this.choice<'language'>(
@@ -250,15 +324,41 @@ export class GalaxySettingTab extends PluginSettingTab {
 			]),
 			this.toggle('followActive', t('set.follow'), t('set.follow.desc')),
 			group(t('set.heading.display'), [
-				this.choice<'preset'>('preset', t('set.preset'), t('set.preset.desc'), [
-					['deep-space', t('set.preset.deepSpace')],
-					['adaptive', t('set.preset.adaptive')],
-				]),
+				this.choice<'themeMode'>(
+					'themeMode',
+					t('theme.title'),
+					t('theme.desc'),
+					THEME_MODES.map((m) => [m, t(themeLabels[m])] as const),
+					async () => {
+						await this.commit();
+						this.redraw();
+					},
+				),
+				...(this.plugin.settings.themeMode === 'soft-dark' || this.plugin.settings.themeMode === 'tinted-light'
+					? [this.tintRow()]
+					: []),
 				this.toggle('showStarfield', t('set.starfield'), t('set.starfield.desc')),
 				this.toggle('adaptiveLabels', t('set.adaptiveLabels'), t('set.adaptiveLabels.desc')),
 				this.labelSize(),
 			]),
 			group(t('set.heading.motion'), [
+				this.toggle('cruise', t('set.cruise'), t('set.cruise.desc')),
+				this.choice<'cruiseMode'>(
+					'cruiseMode',
+					t('cruise.mode'),
+					t('cruise.mode.desc'),
+					CRUISE_MODES.map((m) => [m, t(`cruise.mode.${m}`)] as const),
+				),
+				this.cruiseSpeedRow(),
+				this.toggle('focusOrbit', t('set.focusOrbit'), t('set.focusOrbit.desc')),
+				this.choice<'motion'>('motion', t('set.motion'), t('set.motion.desc'), [
+					['auto', t('set.motion.auto')],
+					['reduced', t('set.motion.reduced')],
+					['full', t('set.motion.full')],
+				]),
+				this.toggle('linkFlow', t('set.flow'), t('set.flow.desc')),
+			]),
+			group(t('set.heading.quality'), [
 				this.choice<'qualityOverride'>('qualityOverride', t('set.quality'), t('set.quality.desc'), [
 					['auto', t('q.auto')],
 					['low', t('q.low')],
@@ -267,12 +367,6 @@ export class GalaxySettingTab extends PluginSettingTab {
 					['ultra', t('q.ultra')],
 					['mobile', t('q.mobile')],
 				]),
-				this.choice<'motion'>('motion', t('set.motion'), t('set.motion.desc'), [
-					['auto', t('set.motion.auto')],
-					['reduced', t('set.motion.reduced')],
-					['full', t('set.motion.full')],
-				]),
-				this.toggle('linkFlow', t('set.flow'), t('set.flow.desc')),
 			]),
 			group(t('set.heading.graph'), [
 				this.toggle('showOrphans', t('set.orphans'), t('set.orphans.desc')),
@@ -285,10 +379,12 @@ export class GalaxySettingTab extends PluginSettingTab {
 					['graph', t('set.controlScheme.graph')],
 					['orbit', t('set.controlScheme.orbit')],
 				]),
-				this.toggle('focusOrbit', t('set.focusOrbit'), t('set.focusOrbit.desc')),
-				this.toggle('cruise', t('set.cruise'), t('set.cruise.desc')),
 			]),
-			group(t('set.heading.data'), [...(this.galaxyData ? [this.importRow()] : []), this.resetRow()]),
+			group(t('set.heading.data'), [
+				this.cacheRow(),
+				...(this.galaxyData ? [this.importRow()] : []),
+				this.resetRow(),
+			]),
 			group(t('set.related'), [
 				this.linkRow(t('set.related.agentPulse'), t('set.related.agentPulse.desc'), 'https://github.com/yigityildiz0/obsidian-agent-pulse'),
 				this.linkRow(t('set.related.orkestra'), t('set.related.orkestra.desc'), 'https://github.com/yigityildiz0/orkestra'),

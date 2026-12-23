@@ -1,6 +1,7 @@
 import { CatmullRomCurve3, PerspectiveCamera, Spherical, Vector3 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CRUISE, DRAG_THRESHOLD_PX, FLY_TO } from '../constants';
+import type { CruiseMode } from '../settings';
 import type { ControlScheme, DragModifiers } from './controlScheme';
 import { dragMode, orbitControlsMapping } from './controlScheme';
 import { progress01, safeFrameSeconds } from '../timing/frameClock';
@@ -79,6 +80,8 @@ export class CameraDirector {
 	cruiseEnabled = true;
 	/** 巡航角速度倍率（面板「巡航速度」滑杆） */
 	cruiseSpeed = 1;
+	/** Rotation axis / direction mode for auto-orbit (zero extra draw calls or allocations). */
+	cruiseMode: CruiseMode = 'horizontal';
 	/** 巡游进行中：即便用户关了巡航，也强制环绕（每腿飞达后有明显运动） */
 	tourActive = false;
 	/** Set by the view (setting + operating system); null = ask the operating system. */
@@ -97,6 +100,9 @@ export class CameraDirector {
 	private pathUp = new Vector3();
 	private idleMs = 0;
 	private cruiseAnchor: Spherical | null = null;
+	private cruiseAnchorStorage = new Spherical();
+	private cruiseBasisA = new Vector3();
+	private cruiseBasisB = new Vector3();
 	private cruiseT = 0;
 	private cruiseDir = 1;
 	private pendingDensityDir: Vector3 | null = null;
@@ -110,6 +116,7 @@ export class CameraDirector {
 	private tmpSph = new Spherical();
 	private tmpDir = new Vector3();
 	private tmpRight = new Vector3();
+	private tmpMove = new Vector3();
 	private disposeFns: (() => void)[] = [];
 
 	constructor(
@@ -353,7 +360,7 @@ export class CameraDirector {
 		const speed = Math.min(Math.max(dist * 0.8, 10), 600) * (this.shiftHeld ? 3 : 1);
 		const fwd = this.camera.getWorldDirection(this.tmpDir);
 		this.tmpRight.crossVectors(fwd, this.camera.up).normalize();
-		const move = new Vector3();
+		const move = this.tmpMove.set(0, 0, 0);
 		if (this.pressed.has('w')) move.add(fwd);
 		if (this.pressed.has('s')) move.sub(fwd);
 		if (this.pressed.has('d')) move.add(this.tmpRight);
@@ -524,30 +531,94 @@ export class CameraDirector {
 			// 0→满速渐起，无顿挫
 			const ramp = Math.min(Math.max((this.idleMs - CRUISE.resumeDelayMs) / CRUISE.rampUpMs, 0), 1);
 			if (!this.cruiseAnchor) {
-				this.cruiseAnchor = new Spherical().setFromVector3(
-					this.tmpOffset.copy(this.camera.position).sub(this.controls.target),
-				);
+				this.tmpOffset.copy(this.camera.position).sub(this.controls.target);
+				this.cruiseAnchor = this.cruiseAnchorStorage.setFromVector3(this.tmpOffset);
 				this.cruiseT = 0;
 				this.cruiseDir = 1;
 				// 邻居密集方向 → 选择能更早扫过该侧的旋转方向
 				if (this.pendingDensityDir && this.pendingDensityDir.lengthSq() > 1e-6) {
-					const densityTheta = new Spherical().setFromVector3(this.pendingDensityDir).theta;
+					const densityTheta = this.tmpSph.setFromVector3(this.pendingDensityDir).theta;
 					let delta = densityTheta - this.cruiseAnchor.theta;
 					while (delta > Math.PI) delta -= 2 * Math.PI;
 					while (delta < -Math.PI) delta += 2 * Math.PI;
 					this.cruiseDir = delta >= 0 ? 1 : -1;
 				}
 				this.pendingDensityDir = null;
+				// Build tilted orthonormal basis once per anchor for diagonal orbit (zero pole flips).
+				const r0 = Math.max(this.cruiseAnchor.radius, 1e-4);
+				this.cruiseBasisA.copy(this.tmpOffset).divideScalar(r0);
+				// Tilted axis ~40° off Y so the diagonal orbit sweeps smoothly across both azimuth and pitch.
+				this.tmpDir.set(0.6428, 0.7660, 0).normalize();
+				this.cruiseBasisB.crossVectors(this.tmpDir, this.cruiseBasisA);
+				if (this.cruiseBasisB.lengthSq() < 1e-6) {
+					this.tmpDir.set(0, 0.7660, 0.6428).normalize();
+					this.cruiseBasisB.crossVectors(this.tmpDir, this.cruiseBasisA);
+				}
+				this.cruiseBasisB.normalize();
 			}
 			this.cruiseT += frameS * ramp;
 			const t = this.cruiseT;
 			const a = this.cruiseAnchor;
-			const elev = ((CRUISE.elevationDeg * Math.PI) / 180) * Math.sin((2 * Math.PI * t) / CRUISE.elevationPeriodS);
+			const w = CRUISE.angularSpeed * this.cruiseSpeed;
 			const breath = 1 + CRUISE.radiusBreath * Math.sin((2 * Math.PI * t) / CRUISE.radiusPeriodS);
-			this.tmpSph.radius = a.radius * breath;
-			this.tmpSph.theta = a.theta + this.cruiseDir * CRUISE.angularSpeed * this.cruiseSpeed * t;
-			this.tmpSph.phi = Math.min(Math.max(a.phi + elev, 0.05), Math.PI - 0.05);
-			this.camera.position.setFromSpherical(this.tmpSph).add(this.controls.target);
+			const radius = a.radius * breath;
+			const mode = this.cruiseMode;
+
+			if (mode === 'diagonal') {
+				const angle = w * t;
+				const ca = Math.cos(angle);
+				const sa = Math.sin(angle);
+				// Keep camera clear of exact zenith/nadir so lookAt(WORLD_UP) never flips.
+				this.tmpOffset
+					.set(0, 0, 0)
+					.addScaledVector(this.cruiseBasisA, ca * radius)
+					.addScaledVector(this.cruiseBasisB, sa * radius);
+				const horiz = Math.hypot(this.tmpOffset.x, this.tmpOffset.z);
+				const minH = radius * 0.14;
+				if (horiz < minH) {
+					const s = horiz > 1e-6 ? minH / horiz : 1;
+					if (horiz > 1e-6) {
+						this.tmpOffset.x *= s;
+						this.tmpOffset.z *= s;
+					} else {
+						this.tmpOffset.x = minH;
+					}
+					this.tmpOffset.y = Math.sign(this.tmpOffset.y || 1) * Math.sqrt(Math.max(radius * radius - minH * minH, 0));
+				}
+				this.camera.position.copy(this.tmpOffset).add(this.controls.target);
+			} else if (mode === 'vertical') {
+				// Smooth top-to-bottom sweep without crossing the gimbal poles.
+				const phiMin = 0.2;
+				const phiMax = Math.PI - 0.2;
+				const mid = (phiMin + phiMax) * 0.5;
+				const amp = (phiMax - phiMin) * 0.5;
+				const phase = Math.asin(Math.max(-1, Math.min(1, (a.phi - mid) / amp))) + w * t * 1.15;
+				this.tmpSph.radius = radius;
+				this.tmpSph.theta = a.theta + 0.08 * Math.sin(phase * 0.5);
+				this.tmpSph.phi = mid + amp * Math.sin(phase);
+				this.camera.position.setFromSpherical(this.tmpSph).add(this.controls.target);
+			} else if (mode === 'auto') {
+				// Multi-axis continuous drift: incommensurable periods smoothly vary both axis and direction.
+				const drift = Math.sin(0.09 * w * t + 0.4) * 1.45 + 0.65 * Math.cos(0.037 * w * t);
+				const thetaPhase = w * t * 0.8 + 0.9 * Math.sin(0.18 * w * t);
+				const phiBase = Math.PI * 0.5;
+				const phiStartOffset = Math.max(-1.05, Math.min(1.05, a.phi - phiBase));
+				const phi = Math.min(
+					Math.max(phiBase + 0.95 * Math.sin(w * t * 0.62 + Math.asin(phiStartOffset / 1.05)) + 0.18 * Math.sin(0.23 * w * t), 0.24),
+					Math.PI - 0.24,
+				);
+				this.tmpSph.radius = radius;
+				this.tmpSph.theta = a.theta + this.cruiseDir * (thetaPhase + 0.45 * drift);
+				this.tmpSph.phi = phi;
+				this.camera.position.setFromSpherical(this.tmpSph).add(this.controls.target);
+			} else {
+				const dir = mode === 'horizontal-rev' ? -1 : this.cruiseDir;
+				const elev = ((CRUISE.elevationDeg * Math.PI) / 180) * Math.sin((2 * Math.PI * t) / CRUISE.elevationPeriodS);
+				this.tmpSph.radius = radius;
+				this.tmpSph.theta = a.theta + dir * w * t;
+				this.tmpSph.phi = Math.min(Math.max(a.phi + elev, 0.05), Math.PI - 0.05);
+				this.camera.position.setFromSpherical(this.tmpSph).add(this.controls.target);
+			}
 			this.camera.lookAt(this.controls.target);
 			return true;
 		}

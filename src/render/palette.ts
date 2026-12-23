@@ -184,24 +184,68 @@ function matchesGroup(node: GraphNode, group: ParsedColorGroup): boolean {
 	return matchesExpr(node, group.expr);
 }
 
+const parsedExprCache = new Map<string, ColorExpr>();
+const PARSED_CACHE_MAX = 2048;
+
+function getParsedColorQuery(raw: string): ColorExpr {
+	let expr = parsedExprCache.get(raw);
+	if (expr) return expr;
+	expr = parseColorQuery(raw);
+	if (parsedExprCache.size >= PARSED_CACHE_MAX) parsedExprCache.clear();
+	parsedExprCache.set(raw, expr);
+	return expr;
+}
+
 /** 判断颜色组里是否含 tag:/# 规则（用于按需读取标签元数据，无规则时保持零标签读取成本） */
 export function colorGroupsNeedTags(groups: readonly ColorGroup[]): boolean {
-	return groups.some((g) => termsOf(parseColorQuery(g.query)).some((t) => t.kind === 'tag'));
+	return groups.some((g) => termsOf(getParsedColorQuery(g.query)).some((t) => t.kind === 'tag'));
 }
 
 /**
  * 用户的 2D 图谱配色 → 节点调色函数。
  * 语义对齐自带图谱：自上而下首个命中生效，大小写不敏感，支持 path:"带空格目录" / file: / tag: / -取反 / OR / (分组)；无命中走回退调色板。
+ * Fast path: exact `path:"..."` entries are indexed into a Map so large per-note colorGroup lists
+ * (e.g. 300+ notes) resolve in O(1) while strictly preserving top-to-bottom rule precedence.
  */
 export function makeNodeColorFn(groups: ColorGroup[]): NodeColorFn {
-	const parsed: ParsedColorGroup[] = groups.map((g) => ({
-		expr: parseColorQuery(g.query),
-		color: new Color(g.color),
-	}));
+	const parsed: ParsedColorGroup[] = [];
+	const exactPath = new Map<string, { idx: number; color: Color }>();
+	const fallbackRules: { idx: number; group: ParsedColorGroup }[] = [];
+	for (let i = 0; i < groups.length; i++) {
+		const g = groups[i]!;
+		const expr = getParsedColorQuery(g.query);
+		const color = new Color(g.color);
+		const pg: ParsedColorGroup = { expr, color };
+		parsed.push(pg);
+		const st = singleTerm(expr);
+		if (st && !st.negated && st.kind === 'path' && !st.value.endsWith('/') && st.value.includes('.')) {
+			if (!exactPath.has(st.value)) exactPath.set(st.value, { idx: i, color });
+			continue;
+		}
+		fallbackRules.push({ idx: i, group: pg });
+	}
+	const useFastPath = exactPath.size > 0;
+	const firstFallbackIdx = fallbackRules[0]?.idx ?? Infinity;
 	return (node) => {
 		if (node.tag) return TAG;
 		if (node.unresolved) return UNRESOLVED;
-		for (const g of parsed) {
+		if (useFastPath) {
+			const low = node.id.toLowerCase();
+			const exact = exactPath.get(low);
+			if (exact && exact.idx < firstFallbackIdx) return exact.color;
+			if (fallbackRules.length === 0) {
+				return exact ? exact.color : folderColor(node.folderTop, false);
+			}
+			const limit = exact ? exact.idx : Infinity;
+			for (let i = 0; i < fallbackRules.length; i++) {
+				const r = fallbackRules[i]!;
+				if (r.idx >= limit) break;
+				if (matchesGroup(node, r.group)) return r.group.color;
+			}
+			return exact ? exact.color : folderColor(node.folderTop, false);
+		}
+		for (let i = 0; i < parsed.length; i++) {
+			const g = parsed[i]!;
 			if (matchesGroup(node, g)) return g.color;
 		}
 		return folderColor(node.folderTop, false);
@@ -271,7 +315,7 @@ export function folderCoveredByGroups(folder: string, groups: readonly ColorGrou
 	if (!folder) return false;
 	const folderPrefix = `${folder.toLowerCase()}/`;
 	return groups.some((g) => {
-		const term = singleTerm(parseColorQuery(g.query));
+		const term = singleTerm(getParsedColorQuery(g.query));
 		if (!term) return false;
 		if (term.negated || (term.kind !== 'path' && term.kind !== 'any')) return false;
 		return folderPrefix.includes(term.value);

@@ -58,6 +58,17 @@ export type VisualPreset = 'deep-space' | 'adaptive';
 export type Surface = 'space' | 'paper' | 'ink';
 export const SURFACES: readonly Surface[] = ['space', 'paper', 'ink'];
 
+/** Global theme applied across the control panel, overlays, and every style preset. */
+export type ThemeMode = 'soft-dark' | 'oled' | 'light' | 'tinted-light';
+export const THEME_MODES: readonly ThemeMode[] = ['soft-dark', 'oled', 'light', 'tinted-light'];
+
+/** Auto-orbit axis/direction mode (zero extra GPU cost). */
+export type CruiseMode = 'horizontal' | 'horizontal-rev' | 'vertical' | 'diagonal' | 'auto';
+export const CRUISE_MODES: readonly CruiseMode[] = ['horizontal', 'horizontal-rev', 'vertical', 'diagonal', 'auto'];
+
+/** Curated tint swatches for soft-dark and tinted-light themes. */
+export const THEME_TINT_SWATCHES: readonly string[] = ['#5b84c4', '#c9975a', '#5f9a78', '#8e74c4', '#d17b6f'];
+
 /** Motion preference: follow the operating system, or decide here. */
 export type MotionPref = 'auto' | 'reduced' | 'full';
 export const MOTION_PREFS: readonly MotionPref[] = ['auto', 'reduced', 'full'];
@@ -79,6 +90,12 @@ export interface GalaxySettings {
 	space: SpaceSettings;
 	cruise: boolean;
 	cruiseSpeed: number; // 巡航角速度倍率
+	/** Auto-orbit axis and direction mode. */
+	cruiseMode: CruiseMode;
+	/** Global visual theme for the panel and all style presets. */
+	themeMode: ThemeMode;
+	/** Accent/backdrop tint color (#rrggbb) used by soft-dark and tinted-light themes. */
+	themeTint: string;
 	/** Camera control scheme: core-graph-like ('graph') or upstream orbit-first ('orbit'). */
 	controlScheme: ControlScheme;
 	/** Auto-orbit around a node after clicking it. */
@@ -154,6 +171,9 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	// Idle cruise is off for new installs; mergeSettings keeps a saved value (existing users keep theirs).
 	cruise: false,
 	cruiseSpeed: 1,
+	cruiseMode: 'horizontal',
+	themeMode: 'soft-dark',
+	themeTint: '#5b84c4',
 	controlScheme: 'graph',
 	focusOrbit: false,
 	surface: 'space',
@@ -234,7 +254,18 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			clusterClouds: num(s.space?.['clusterClouds'], d.space.clusterClouds),
 		},
 		cruise: typeof sv.cruise === 'boolean' ? sv.cruise : d.cruise,
-		cruiseSpeed: num((sv as Record<string, unknown>)['cruiseSpeed'], d.cruiseSpeed),
+		cruiseSpeed: Math.min(Math.max(num((sv as Record<string, unknown>)['cruiseSpeed'], d.cruiseSpeed), 0.1), 4),
+		cruiseMode: CRUISE_MODES.includes((sv as Record<string, unknown>)['cruiseMode'] as CruiseMode)
+			? ((sv as Record<string, unknown>)['cruiseMode'] as CruiseMode)
+			: d.cruiseMode,
+		themeMode: THEME_MODES.includes((sv as Record<string, unknown>)['themeMode'] as ThemeMode)
+			? ((sv as Record<string, unknown>)['themeMode'] as ThemeMode)
+			: d.themeMode,
+		themeTint:
+			typeof (sv as Record<string, unknown>)['themeTint'] === 'string' &&
+			/^#[0-9a-f]{6}$/i.test((sv as Record<string, unknown>)['themeTint'] as string)
+				? ((sv as Record<string, unknown>)['themeTint'] as string).toLowerCase()
+				: d.themeTint,
 		controlScheme: isControlScheme((sv as Record<string, unknown>)['controlScheme'])
 			? ((sv as Record<string, unknown>)['controlScheme'] as ControlScheme)
 			: d.controlScheme,
@@ -361,6 +392,15 @@ export function resetSettings(s: GalaxySettings): GalaxySettings {
 		galaxyImportOffered: s.galaxyImportOffered,
 		hintsSeen: s.hintsSeen,
 	});
+}
+
+/** Format byte count cleanly as B, KB, MB, or GB (rounded). */
+export function formatBytes(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+	if (bytes < 1024) return `${Math.round(bytes)} B`;
+	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+	if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+	return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 /** 视图通过它拿设置与持久化（避免与 main.ts 循环依赖） */

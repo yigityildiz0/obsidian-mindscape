@@ -260,6 +260,15 @@ export function forceCharge(charge: number, distanceMax: number): ChargeForce {
 		py = new Float64Array(ns.length);
 		pz = new Float64Array(ns.length);
 		nextPoint = new Int32Array(ns.length);
+		const want = Math.max(ns.length, 256);
+		if (capacity < want) {
+			capacity = want;
+			child = new Int32Array(capacity * 8);
+			cx = new Float64Array(capacity);
+			cy = new Float64Array(capacity);
+			cz = new Float64Array(capacity);
+			value = new Float64Array(capacity);
+		}
 	};
 	force.strength = (v: number): ChargeForce => {
 		charge = v;

@@ -148,3 +148,36 @@ describe('reduced motion', () => {
 		).toBe(true);
 	});
 });
+
+describe('cruise rotation modes', () => {
+	for (const mode of ['horizontal', 'horizontal-rev', 'vertical', 'diagonal', 'auto'] as const) {
+		it(`${mode} orbits smoothly without NaN or gimbal pole flips`, () => {
+			const { camera, director } = makeDirector();
+			camera.position.set(100, 30, 40);
+			director.cruiseEnabled = true;
+			director.cruiseMode = mode;
+			director.cruiseSpeed = 2;
+			const start = camera.position.clone();
+			for (let i = 0; i < 600; i++) {
+				director.update(i * 50, 0.05, 0.05);
+				expect(camera.position.toArray().every(Number.isFinite)).toBe(true);
+				const dir = camera.position.clone().normalize();
+				expect(Math.abs(dir.y)).toBeLessThan(0.995);
+			}
+			expect(camera.position.distanceTo(start)).toBeGreaterThan(10);
+		});
+	}
+
+	it('horizontal-rev rotates opposite to horizontal', () => {
+		const run = (mode: 'horizontal' | 'horizontal-rev') => {
+			const { camera, director } = makeDirector();
+			camera.position.set(0, 10, 100);
+			director.cruiseEnabled = true;
+			director.cruiseMode = mode;
+			director.cruiseSpeed = 2;
+			for (let i = 0; i < 200; i++) director.update(i * 50, 0.05, 0.05);
+			return camera.position.x;
+		};
+		expect(Math.sign(run('horizontal-rev'))).toBe(-Math.sign(run('horizontal')));
+	});
+});

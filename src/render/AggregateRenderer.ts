@@ -33,7 +33,7 @@ import {
 	NODE_VERTEX_SHADER,
 	patchRevealLineShader,
 } from './shaders';
-import { linkColor, fallbackColorFn } from './palette';
+import { fallbackColorFn } from './palette';
 import type { NodeColorFn } from './palette';
 import { buildFieldStars, buildStarfield, createStarDiscTexture, disposeStarfield, fieldStarSize, Twinkler } from './starfield';
 import { fillLinkPositions, fillRevealLinkAttributes, segsFor } from './linkCurves';
@@ -165,6 +165,9 @@ export class AggregateRenderer {
 	private projVec = new Vector3();
 	private ghostSourceVec = new Vector3();
 	private ghostTargetVec = new Vector3();
+	private tmpColA = new Color();
+	private tmpColB = new Color();
+	private tmpHsl = { h: 0, s: 0, l: 0 };
 	private pixelScale = 1;
 	private nodeScale = 1;
 	private readonly canvasAntialias: boolean;
@@ -662,43 +665,71 @@ export class AggregateRenderer {
 		const n = this.data.nodes.length;
 		const nodeColAttr = this.nodeGeometry.getAttribute('color') as BufferAttribute;
 		const nodeCol = nodeColAttr.array as Float32Array;
-		const resolved: Color[] = new Array<Color>(n);
-		const hsl = { h: 0, s: 0, l: 0 };
+		const hsl = this.tmpHsl;
+		const tmpA = this.tmpColA;
+		const tmpB = this.tmpColB;
+		const nodeLightness = this.tokens.nodeLightness;
 		for (let i = 0; i < n; i++) {
 			const node = this.data.nodes[i];
 			if (!node) continue;
-			let c = this.colorFn(node).clone();
-			if (this.tokens.nodeLightness !== null) {
-				c.getHSL(hsl);
-				c = c.setHSL(hsl.h, hsl.s * 0.95, this.tokens.nodeLightness);
+			tmpA.copy(this.colorFn(node));
+			if (nodeLightness !== null) {
+				tmpA.getHSL(hsl);
+				tmpA.setHSL(hsl.h, hsl.s * 0.95, nodeLightness);
 			}
-			resolved[i] = c;
-			nodeCol[i * 3] = c.r;
-			nodeCol[i * 3 + 1] = c.g;
-			nodeCol[i * 3 + 2] = c.b;
+			const o = i * 3;
+			nodeCol[o] = tmpA.r;
+			nodeCol[o + 1] = tmpA.g;
+			nodeCol[o + 2] = tmpA.b;
 		}
 		nodeColAttr.needsUpdate = true;
 
 		const linkColAttr = this.linkGeometry.getAttribute('color') as BufferAttribute;
 		const linkCol = linkColAttr.array as Float32Array;
-		const ink = this.tokens.linkInk ? new Color(this.tokens.linkInk) : null;
-		const fallback = new Color('#7a87a8');
+		const hasInk = !!this.tokens.linkInk;
+		const ink = hasInk ? tmpB.set(this.tokens.linkInk!) : null;
 		const vertsPerLink = this.linkK * 2;
+		const midline = this.midlineFade;
+		const positions = this.positions;
 		for (let li = 0; li < this.data.links.length; li++) {
 			const l = this.data.links[li];
 			if (!l) continue;
-			let c = ink ?? linkColor(resolved[l.source] ?? fallback, resolved[l.target] ?? fallback);
-			if (this.midlineFade && (this.positions[l.source * 3 + 2] ?? 0) * (this.positions[l.target * 3 + 2] ?? 0) < 0) {
-				c = c.clone().multiplyScalar(MIDLINE_LINK_DIM);
+			let r: number;
+			let g: number;
+			let b: number;
+			if (ink) {
+				r = ink.r;
+				g = ink.g;
+				b = ink.b;
+			} else {
+				const so = l.source * 3;
+				const to = l.target * 3;
+				tmpA.setRGB(
+					((nodeCol[so] ?? 0.48) + (nodeCol[to] ?? 0.48)) * 0.5,
+					((nodeCol[so + 1] ?? 0.53) + (nodeCol[to + 1] ?? 0.53)) * 0.5,
+					((nodeCol[so + 2] ?? 0.66) + (nodeCol[to + 2] ?? 0.66)) * 0.5,
+				);
+				tmpA.getHSL(hsl);
+				tmpA.setHSL(hsl.h, hsl.s * 0.4, Math.min(hsl.l, 0.35));
+				r = tmpA.r;
+				g = tmpA.g;
+				b = tmpA.b;
 			}
+			if (midline && (positions[l.source * 3 + 2] ?? 0) * (positions[l.target * 3 + 2] ?? 0) < 0) {
+				r *= MIDLINE_LINK_DIM;
+				g *= MIDLINE_LINK_DIM;
+				b *= MIDLINE_LINK_DIM;
+			}
+			let o = li * vertsPerLink * 3;
 			for (let v = 0; v < vertsPerLink; v++) {
-				linkCol[(li * vertsPerLink + v) * 3] = c.r;
-				linkCol[(li * vertsPerLink + v) * 3 + 1] = c.g;
-				linkCol[(li * vertsPerLink + v) * 3 + 2] = c.b;
+				linkCol[o++] = r;
+				linkCol[o++] = g;
+				linkCol[o++] = b;
 			}
 		}
 		linkColAttr.needsUpdate = true;
 		// 集群云雾跟随节点色（换主题/聚焦重染时同步）
+		const fallback = tmpB.set('#7a87a8');
 		this.clouds?.recolor((i) => {
 			const nd = this.data.nodes[i];
 			return nd ? this.colorFn(nd) : fallback;
@@ -782,22 +813,28 @@ export class AggregateRenderer {
 		const vertsPerLink = K * 2;
 		const pos = new Float32Array(m * vertsPerLink * 3);
 		const col = new Float32Array(m * vertsPerLink * 3);
-		const hsl = { h: 0, s: 0, l: 0 };
+		const hsl = this.tmpHsl;
+		const c = this.tmpColA;
+		const fallback = this.tmpColB.set('#9aa4b2');
 		for (let k = 0; k < m; k++) {
 			const l = this.data.links[this.selLinkIdx[k] ?? -1];
 			if (!l) continue;
 			const sNode = this.data.nodes[l.source];
-			const c = sNode ? this.colorFn(sNode).clone() : new Color('#9aa4b2');
+			c.copy(sNode ? this.colorFn(sNode) : fallback);
 			c.getHSL(hsl);
 			const isT2 = k >= t1;
 			const light = this.tokens.lightMode ? (isT2 ? 0.34 : 0.42) : isT2 ? 0.46 : 0.62;
 			const sat = isT2 ? hsl.s * 0.9 : Math.min(hsl.s * 1.2, 1);
 			c.setHSL(hsl.h, sat, light);
 			const dim = isT2 ? 0.55 : 1; // 二度进一步压暗，读作外层壳
+			const r = c.r * dim;
+			const g = c.g * dim;
+			const b = c.b * dim;
+			let o = k * vertsPerLink * 3;
 			for (let v = 0; v < vertsPerLink; v++) {
-				col[(k * vertsPerLink + v) * 3] = c.r * dim;
-				col[(k * vertsPerLink + v) * 3 + 1] = c.g * dim;
-				col[(k * vertsPerLink + v) * 3 + 2] = c.b * dim;
+				col[o++] = r;
+				col[o++] = g;
+				col[o++] = b;
 			}
 		}
 		this.selGeometry = new BufferGeometry();
@@ -862,9 +899,9 @@ export class AggregateRenderer {
 		}
 		const colAttr = this.hoverGeometry.getAttribute('color') as BufferAttribute;
 		const col = colAttr.array as Float32Array;
-		const hsl = { h: 0, s: 0, l: 0 };
-		const ink = this.tokens.linkInk ? new Color(this.tokens.linkInk) : null;
-		const c = new Color();
+		const hsl = this.tmpHsl;
+		const ink = this.tokens.linkInk ? this.tmpColB.set(this.tokens.linkInk) : null;
+		const c = this.tmpColA;
 		for (let k = 0; k < m; k++) {
 			const l = this.hoverLinks[k];
 			if (!l) continue;
@@ -875,11 +912,14 @@ export class AggregateRenderer {
 				c.getHSL(hsl);
 				c.setHSL(hsl.h, Math.min(hsl.s * 1.1, 1), this.tokens.lightMode ? 0.4 : 0.58);
 			}
+			const r = c.r;
+			const g = c.g;
+			const b = c.b;
+			let o = k * vertsPerLink * 3;
 			for (let v = 0; v < vertsPerLink; v++) {
-				const o = (k * vertsPerLink + v) * 3;
-				col[o] = c.r;
-				col[o + 1] = c.g;
-				col[o + 2] = c.b;
+				col[o++] = r;
+				col[o++] = g;
+				col[o++] = b;
 			}
 		}
 		colAttr.clearUpdateRanges();
@@ -1238,16 +1278,24 @@ export class AggregateRenderer {
 		};
 	}
 
-	/** 屏幕空间最近邻拾取（O(n) 仅在点击/节流 hover 时跑） */
+	/** 屏幕空间最近邻拾取（O(n) 仅在点击/节流 hover 时跑；零分配 + 平方距离） */
 	pickNearest(px: number, py: number, w: number, h: number, maxPx: number): number {
 		let best = -1;
-		let bestDist = maxPx;
-		for (let i = 0; i < this.data.nodes.length; i++) {
-			const p = this.projectNode(i, w, h);
-			if (p.behind) continue;
-			const d = Math.hypot(p.x - px, p.y - py);
-			if (d < bestDist) {
-				bestDist = d;
+		let bestDistSq = maxPx * maxPx;
+		const halfW = w * 0.5;
+		const halfH = h * 0.5;
+		const vec = this.projVec;
+		const cam = this.camera;
+		const count = this.data.nodes.length;
+		for (let i = 0; i < count; i++) {
+			this.displayPosition(i, vec);
+			vec.project(cam);
+			if (vec.z > 1) continue;
+			const dx = (vec.x + 1) * halfW - px;
+			const dy = (1 - vec.y) * halfH - py;
+			const d2 = dx * dx + dy * dy;
+			if (d2 < bestDistSq) {
+				bestDistSq = d2;
 				best = i;
 			}
 		}
