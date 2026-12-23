@@ -338,4 +338,13 @@ export const JA: Dict = {
 	'cache.size': 'キャッシュ: {size}（{n} 件）',
 	'cache.clear': 'キャッシュを削除',
 	'cache.clearConfirm': 'もう一度押して削除',
+	'cruise.pivot': '回転の中心',
+	'cruise.pivot.desc': '自動周回の基準となる中心点',
+	'cruise.pivot.center': 'グラフ全体の中央',
+	'cruise.pivot.selected': '選択中のノート',
+	'cruise.pivot.node': '指定したノート',
+	'cruise.pivotNode': '固定の中心ノート',
+	'cruise.pivotNode.desc': '周回するノートのパスまたは名前（非表示なら全体中央）',
+	'cruise.pivotNode.placeholder': '例: 私.md',
+	'cruise.pivotNode.useSelected': '選択中を使用',
 };

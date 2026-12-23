@@ -2050,3 +2050,41 @@ input.gx-tint-picker::-webkit-color-swatch {
 .ms-setting-reset.is-default {
 	visibility: hidden;
 }
+
+.gx-orbit-pivot-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.gx-orbit-pivot-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	padding: 4px 8px;
+	font-size: 12px;
+	border-radius: 6px;
+	border: 1px solid var(--gx-panel-border, rgba(145, 165, 215, 0.22));
+	background: var(--gx-panel-card, rgba(255, 255, 255, 0.06));
+	color: var(--gx-panel-text, inherit);
+}
+
+.gx-orbit-pivot-input:focus {
+	outline: none;
+	border-color: var(--gx-accent, #7f9bff);
+}
+
+.gx-orbit-pivot-btn {
+	flex: 0 0 auto;
+	padding: 4px 8px;
+	font-size: 11px;
+	border-radius: 6px;
+	border: 1px solid var(--gx-panel-border, rgba(145, 165, 215, 0.22));
+	background: var(--gx-panel-card, rgba(255, 255, 255, 0.06));
+	color: var(--gx-panel-text, inherit);
+	cursor: pointer;
+}
+
+.gx-orbit-pivot-btn:hover {
+	background: var(--gx-accent-soft, rgba(127, 155, 255, 0.16));
+}

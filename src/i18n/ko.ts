@@ -338,4 +338,13 @@ export const KO: Dict = {
 	'cache.size': '캐시: {size} ({n}개)',
 	'cache.clear': '캐시 비우기',
 	'cache.clearConfirm': '비우려면 다시 클릭',
+	'cruise.pivot': '회전 중심',
+	'cruise.pivot.desc': '자동 회전이 돌 기준 중심점',
+	'cruise.pivot.center': '그래프 전체 중앙',
+	'cruise.pivot.selected': '선택한 노트',
+	'cruise.pivot.node': '특정 노트',
+	'cruise.pivotNode': '고정 중심 노트',
+	'cruise.pivotNode.desc': '중심으로 삼을 노트 경로 또는 이름(숨겨진 경우 전체 중앙)',
+	'cruise.pivotNode.placeholder': '예: 나.md',
+	'cruise.pivotNode.useSelected': '선택 항목 사용',
 };

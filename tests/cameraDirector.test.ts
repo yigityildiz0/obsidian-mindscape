@@ -180,4 +180,24 @@ describe('cruise rotation modes', () => {
 		};
 		expect(Math.sign(run('horizontal-rev'))).toBe(-Math.sign(run('horizontal')));
 	});
+
+	it('smoothly orbits around a resolved pivot node across auto and horizontal modes', () => {
+		const pivot = new Vector3(120, -40, 80);
+		for (const mode of ['horizontal', 'auto'] as const) {
+			const { camera, director } = makeDirector();
+			camera.position.set(100, 30, 40);
+			director.cruiseEnabled = true;
+			director.cruiseMode = mode;
+			director.cruiseSpeed = 2;
+			director.resolvePivot = (out) => {
+				out.copy(pivot);
+				return true;
+			};
+			for (let i = 0; i < 300; i++) {
+				director.update(i * 50, 0.05, 0.05);
+				expect(camera.position.toArray().every(Number.isFinite)).toBe(true);
+			}
+			expect(director.target.distanceTo(pivot)).toBeLessThan(0.5);
+		}
+	});
 });

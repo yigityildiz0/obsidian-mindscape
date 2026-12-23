@@ -338,4 +338,13 @@ export const PL: Dict = {
 	'cache.size': 'Cache: {size} ({n} notatek)',
 	'cache.clear': 'Wyczyść cache',
 	'cache.clearConfirm': 'Kliknij ponownie, aby wyczyścić',
+	'cruise.pivot': 'Środek obrotu',
+	'cruise.pivot.desc': 'Punkt, wokół którego krąży automatyczny obrót',
+	'cruise.pivot.center': 'Środek grafu',
+	'cruise.pivot.selected': 'Zaznaczona notatka',
+	'cruise.pivot.node': 'Wybrana notatka',
+	'cruise.pivotNode': 'Przypięta notatka środka',
+	'cruise.pivotNode.desc': 'Ścieżka lub nazwa notatki (wraca do środka grafu, jeśli ukryta)',
+	'cruise.pivotNode.placeholder': 'np. Ja.md',
+	'cruise.pivotNode.useSelected': 'Użyj zaznaczonej',
 };

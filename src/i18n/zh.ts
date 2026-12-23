@@ -341,4 +341,13 @@ export const ZH: Dict = {
 	'cache.size': '缓存：{size}（{n} 篇）',
 	'cache.clear': '清除缓存',
 	'cache.clearConfirm': '再次点击确认清除',
+	'cruise.pivot': '旋转中心',
+	'cruise.pivot.desc': '自动环绕所围绕的中心点',
+	'cruise.pivot.center': '全图中心',
+	'cruise.pivot.selected': '当前选中笔记',
+	'cruise.pivot.node': '指定笔记',
+	'cruise.pivotNode': '固定中心笔记',
+	'cruise.pivotNode.desc': '环绕目标笔记的路径或名称（隐藏时回退到全图中心）',
+	'cruise.pivotNode.placeholder': '例如 我.md',
+	'cruise.pivotNode.useSelected': '使用选中',
 };

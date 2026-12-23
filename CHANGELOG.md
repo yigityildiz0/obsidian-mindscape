@@ -2,6 +2,14 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-24
+
+### Added
+- **Orbit center selector** for auto-orbit (including *Multi-axis*): choose between **Graph center** (all notes centroid), **Selected note** (follows your active selection), or **Specific note** (pin any note path or name, e.g. `Me.md`, with a one-click **Use selected** button in the panel). Falls back cleanly to graph center when no note is selected or the pinned note is hidden.
+
+### Performance
+- Pivot resolution reuses scratch vectors and caches the graph centroid with zero per-frame allocations.
+
 ## [1.3.0] - 2026-12-23
 
 ### Added

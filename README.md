@@ -39,7 +39,7 @@ flowchart LR
   <sub>Select a note and its neighborhood lights up. All notes in the pictures are invented.</sub>
 </p>
 
-> **New in 1.3.0:** four global themes (*Soft dark*, *OLED pure black*, *Light*, *Tinted light*) with tint swatches and a custom color picker, five auto-orbit rotation modes (`0.1×–4.0×`) with zero extra GPU cost, position cache size readout with two-click cleanup, reorganized settings, and **18.7× faster** per-note color matching plus **30% faster** warm layout ticks on a 344-note vault. [All changes](CHANGELOG.md)
+> **New in 1.4.0:** choose the **orbit center** for auto-orbit and multi-axis rotation (*Graph center*, *Selected note*, or a *Specific pinned note* with one-click *Use selected*), alongside 1.3.0's four global themes, tint picker, five rotation modes (`0.1×–4.0×`), cache cleanup, and **18.7× faster** per-note color matching. [All changes](CHANGELOG.md)
 
 ## What it does
 
@@ -198,7 +198,7 @@ Turn on **Idle cruise** (in the panel or settings) to gently orbit around your g
 | **Diagonal ⤢** | Sweeps along a tilted diagonal axis |
 | **Multi-axis (auto)** | Slowly blends across axes over time for varied motion |
 
-Adjust **Cruise speed** from `0.1×` to `4.0×` in either the side panel or settings. Reduced motion pauses idle cruise automatically.
+Adjust **Cruise speed** from `0.1×` to `4.0×` in either the side panel or settings. Choose the **Orbit center** (*Graph center*, *Selected note*, or *Specific note* with a one-click *Use selected* button) so multi-axis or single-axis orbiting revolves around the whole graph or your chosen hub note (falling back to the graph center if hidden). Reduced motion pauses idle cruise automatically.
 
 ### Presets
 
@@ -444,7 +444,7 @@ Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dön�
   <sub>Bir not seçince çevresi aydınlanır. Görsellerdeki bütün notlar uydurmadır.</sub>
 </p>
 
-> **1.3.0 ile gelenler:** Dört genel tema (*Hafif koyu*, *OLED saf siyah*, *Aydınlık*, *Renkli aydınlık*) ile renk tonu seçici, ekran kartına ek yük bindirmeyen beş otomatik dönüş ekseni (`0.1×–4.0×`), konum önbelleği boyut göstergesi ve iki tıklamalı temizleme, yeniden sıralanan ayarlar ve **18,7 kat hızlı** not başı renk eşleştirme ile 344 notta **%30 daha hızlı** yerleşim adımı. [Bütün değişiklikler](CHANGELOG.md)
+> **1.4.0 ile gelenler:** Otomatik ve çok eksenli dönüş için **dönüş merkezi** seçimi (*Genel merkez*, *Seçili not* ya da tek tıkla *Seçileni al* destekli *Belirli bir not*); ayrıca 1.3.0 ile gelen dört genel tema, renk tonu seçici, beş dönüş ekseni (`0.1×–4.0×`), önbellek temizleme ve **18,7 kat hızlı** not başı renk eşleştirme. [Bütün değişiklikler](CHANGELOG.md)
 
 ## Ne yapar?
 
@@ -591,7 +591,7 @@ Kameraya dokunmayınca grafın etrafında yumuşakça dönmesi için **Boşta ge
 | **Çapraz ⤢** | Eğik çapraz eksende süzülür |
 | **Çok eksenli (otomatik)** | Zamanla farklı eksenler arasında yumuşak geçiş yapar |
 
-**Dönüş hızı**nı yan panelde ya da ayarlarda `0.1×` ile `4.0×` arasında değiştirebilirsin. Azaltılmış hareket ayarı açıkken boşta gezinti otomatik durur.
+**Dönüş hızı**nı yan panelde ya da ayarlarda `0.1×` ile `4.0×` arasında değiştirebilirsin. **Dönüş merkezi** (*Genel merkez*, *Seçili not* ya da tek tıkla *Seçileni al* destekli *Belirli bir not*) ile çok eksenli ya da tek eksenli dönüşü istediğin merkez notun etrafına sabitleyebilirsin (not gizliyse otomatik genel merkeze döner). Azaltılmış hareket ayarı açıkken boşta gezinti otomatik durur.
 
 ### Ön ayarlar
 

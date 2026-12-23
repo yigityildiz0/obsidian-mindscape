@@ -197,6 +197,7 @@ export class GraphController {
 			onFlyToSelected: () => this.flyToSelected(),
 			onResetView: () => this.recenter(),
 		});
+		this.director.resolvePivot = (out) => this.resolveCruisePivot(out);
 		// 盘类默认取景仰角（银河重做默认俯视看盘）；Mindscape：按当前激活预设取景
 		const activePreset = [...STYLE_PRESETS, ...this.settings.customPresets].find((p) => p.id === this.settings.activePreset);
 		const activeElev = activePreset?.frameElevDeg ?? STYLE_PRESETS.find((p) => p.id === 'galaxy')?.frameElevDeg;
@@ -995,6 +996,58 @@ export class GraphController {
 		return { center, radius: Math.max(dists[idx] ?? this.graphRadius, this.graphRadius * 0.3) };
 	}
 
+	private pivotTmp = new Vector3();
+	private pivotCentroid = new Vector3();
+	private pivotCentroidAt = 0;
+
+	/** Resolve the active auto-orbit pivot point into `out` with zero per-frame allocations. */
+	private resolveCruisePivot(out: Vector3): boolean {
+		const r = this.renderer;
+		const nodes = this.store.data.nodes;
+		if (!r || nodes.length === 0) return false;
+		const mode = this.settings.cruisePivot;
+		if (mode === 'selected' && this.selectedId !== null) {
+			const idx = this.indexOfPath(this.selectedId);
+			if (idx >= 0) {
+				r.nodePosition(idx, out);
+				return true;
+			}
+		} else if (mode === 'node') {
+			const raw = this.settings.cruisePivotNode.trim();
+			if (raw) {
+				let idx = this.indexOfPath(raw);
+				if (idx < 0) {
+					const q = raw.toLowerCase();
+					const qMd = q.endsWith('.md') ? q : `${q}.md`;
+					const qBase = q.endsWith('.md') ? q.slice(0, -3) : q;
+					for (let i = 0; i < nodes.length; i++) {
+						const node = nodes[i];
+						if (!node) continue;
+						const idLow = node.id.toLowerCase();
+						const nameLow = node.name.toLowerCase();
+						if (idLow === q || idLow === qMd || nameLow === qBase) {
+							idx = i;
+							break;
+						}
+					}
+				}
+				if (idx >= 0) {
+					r.nodePosition(idx, out);
+					return true;
+				}
+			}
+		}
+		const now = performance.now();
+		if (this.pivotCentroidAt === 0 || now - this.pivotCentroidAt > 500) {
+			this.pivotCentroid.set(0, 0, 0);
+			for (let i = 0; i < nodes.length; i++) this.pivotCentroid.add(r.nodePosition(i, this.pivotTmp));
+			this.pivotCentroid.divideScalar(nodes.length);
+			this.pivotCentroidAt = now;
+		}
+		out.copy(this.pivotCentroid);
+		return true;
+	}
+
 	/** 应用配色主题：按序染给现有颜色组（无组则按节点数从顶层文件夹生成） */
 	applyColorTheme(theme: ColorTheme): void {
 		let groups = this.settings.colorGroups;
@@ -1563,6 +1616,20 @@ export class GraphController {
 				this.requestRender();
 				this.saveSoon();
 			},
+			onCruisePivot: (pivot) => {
+				this.settings.cruisePivot = pivot;
+				this.pivotCentroidAt = 0;
+				this.director?.resetCruiseAnchor();
+				this.requestRender();
+				this.saveSoon();
+			},
+			onCruisePivotNode: (note) => {
+				this.settings.cruisePivotNode = note;
+				this.director?.resetCruiseAnchor();
+				this.requestRender();
+				this.saveSoon();
+			},
+			getSelectedPath: () => this.selectedId,
 			onThemeMode: (mode) => {
 				this.settings.themeMode = mode;
 				this.tokenCache = null;
@@ -1672,14 +1739,18 @@ export class GraphController {
 				this.settings.cruise = DEFAULT_SETTINGS.cruise;
 				this.settings.cruiseSpeed = DEFAULT_SETTINGS.cruiseSpeed;
 				this.settings.cruiseMode = DEFAULT_SETTINGS.cruiseMode;
+				this.settings.cruisePivot = DEFAULT_SETTINGS.cruisePivot;
+				this.settings.cruisePivotNode = DEFAULT_SETTINGS.cruisePivotNode;
 				this.settings.themeMode = DEFAULT_SETTINGS.themeMode;
 				this.settings.themeTint = DEFAULT_SETTINGS.themeTint;
 				this.tokenCache = null;
+				this.pivotCentroidAt = 0;
 				if (galaxy) this.applyStylePreset(galaxy);
 				if (this.director) {
 					this.director.cruiseEnabled = this.settings.cruise;
 					this.director.cruiseSpeed = this.settings.cruiseSpeed;
 					this.director.cruiseMode = this.settings.cruiseMode;
+					this.director.resetCruiseAnchor();
 				}
 			},
 			runScenario: (s) => void this.runScenario(s),

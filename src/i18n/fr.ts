@@ -338,4 +338,13 @@ export const FR: Dict = {
 	'cache.size': 'Cache : {size} ({n} notes)',
 	'cache.clear': 'Vider le cache',
 	'cache.clearConfirm': 'Cliquer encore pour vider',
+	'cruise.pivot': 'Centre de rotation',
+	'cruise.pivot.desc': 'Point autour duquel tourne l’orbite automatique',
+	'cruise.pivot.center': 'Centre du graphe',
+	'cruise.pivot.selected': 'Note sélectionnée',
+	'cruise.pivot.node': 'Note précise',
+	'cruise.pivotNode': 'Note centrale épinglée',
+	'cruise.pivotNode.desc': 'Chemin ou nom de la note (revient au centre si masquée)',
+	'cruise.pivotNode.placeholder': 'ex. Moi.md',
+	'cruise.pivotNode.useSelected': 'Utiliser la sélection',
 };

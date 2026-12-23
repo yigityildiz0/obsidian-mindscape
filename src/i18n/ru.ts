@@ -338,4 +338,13 @@ export const RU: Dict = {
 	'cache.size': 'Кэш: {size} ({n} заметок)',
 	'cache.clear': 'Очистить кэш',
 	'cache.clearConfirm': 'Нажмите ещё раз для очистки',
+	'cruise.pivot': 'Центр вращения',
+	'cruise.pivot.desc': 'Точка, вокруг которой вращается автооблёт',
+	'cruise.pivot.center': 'Центр графа',
+	'cruise.pivot.selected': 'Выбранная заметка',
+	'cruise.pivot.node': 'Конкретная заметка',
+	'cruise.pivotNode': 'Закреплённая заметка',
+	'cruise.pivotNode.desc': 'Путь или имя заметки (если скрыта — центр графа)',
+	'cruise.pivotNode.placeholder': 'напр. Я.md',
+	'cruise.pivotNode.useSelected': 'Взять выбранную',
 };

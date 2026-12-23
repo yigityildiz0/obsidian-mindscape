@@ -339,4 +339,13 @@ export const TR: Dict = {
 	'cache.size': 'Önbellek: {size} ({n} not)',
 	'cache.clear': 'Önbelleği temizle',
 	'cache.clearConfirm': 'Temizlemek için yeniden tıkla',
+	'cruise.pivot': 'Dönüş merkezi',
+	'cruise.pivot.desc': 'Otomatik dönüşün etrafında döneceği merkez nokta',
+	'cruise.pivot.center': 'Genel merkez',
+	'cruise.pivot.selected': 'Seçili not',
+	'cruise.pivot.node': 'Belirli bir not',
+	'cruise.pivotNode': 'Sabit merkez notu',
+	'cruise.pivotNode.desc': 'Etrafında dönülecek notun yolu ya da adı (grafikte yoksa genel merkez kullanılır)',
+	'cruise.pivotNode.placeholder': 'ör. Ben.md',
+	'cruise.pivotNode.useSelected': 'Seçileni al',
 };

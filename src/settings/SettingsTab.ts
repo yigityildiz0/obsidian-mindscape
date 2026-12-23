@@ -6,12 +6,12 @@ import type MindscapePlugin from '../main';
 import { VIEW_TYPE_MINDSCAPE } from '../constants';
 import { GalaxyView } from '../view/GalaxyView';
 import type { GalaxySettings } from '../settings';
-import { CRUISE_MODES, DEFAULT_SETTINGS, LABEL_SCALE, THEME_MODES, formatBytes, resetSettings } from '../settings';
+import { CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, LABEL_SCALE, THEME_MODES, formatBytes, resetSettings } from '../settings';
 import { resolveLang, setLang, t, LANGS } from '../i18n';
 import type { LangPref } from '../i18n';
 
 type KeysOf<T> = { [K in keyof GalaxySettings]: GalaxySettings[K] extends T ? K : never }[keyof GalaxySettings];
-type ChoiceKey = 'language' | 'openIn' | 'preset' | 'qualityOverride' | 'motion' | 'controlScheme' | 'themeMode' | 'cruiseMode';
+type ChoiceKey = 'language' | 'openIn' | 'preset' | 'qualityOverride' | 'motion' | 'controlScheme' | 'themeMode' | 'cruiseMode' | 'cruisePivot';
 
 /** The reset button asks for a second click within this time. */
 const CONFIRM_MS = 4000;
@@ -246,6 +246,28 @@ export class GalaxySettingTab extends PluginSettingTab {
 		});
 	}
 
+	private pivotNodeRow(): SettingDefinitionRender {
+		return this.row(t('cruise.pivotNode'), t('cruise.pivotNode.desc'), (row) => {
+			const s = this.plugin.settings;
+			let refresh = () => {};
+			row.addText((tx) => {
+				tx.setPlaceholder(t('cruise.pivotNode.placeholder'))
+					.setValue(s.cruisePivotNode)
+					.onChange((v) => {
+						s.cruisePivotNode = v.trim();
+						refresh();
+						void this.commit();
+					});
+				refresh = this.addReset(row, () => s.cruisePivotNode === DEFAULT_SETTINGS.cruisePivotNode, () => {
+					tx.setValue(DEFAULT_SETTINGS.cruisePivotNode);
+					s.cruisePivotNode = DEFAULT_SETTINGS.cruisePivotNode;
+					refresh();
+					void this.commit();
+				});
+			});
+		});
+	}
+
 	private cruiseSpeedRow(): SettingDefinitionRender {
 		return this.row(t('slider.cruise.speed'), t('set.cruiseSpeed.desc'), (row) => {
 			const s = this.plugin.settings;
@@ -349,6 +371,17 @@ export class GalaxySettingTab extends PluginSettingTab {
 					t('cruise.mode.desc'),
 					CRUISE_MODES.map((m) => [m, t(`cruise.mode.${m}`)] as const),
 				),
+				this.choice<'cruisePivot'>(
+					'cruisePivot',
+					t('cruise.pivot'),
+					t('cruise.pivot.desc'),
+					CRUISE_PIVOTS.map((m) => [m, t(`cruise.pivot.${m}`)] as const),
+					async () => {
+						await this.commit();
+						this.redraw();
+					},
+				),
+				...(this.plugin.settings.cruisePivot === 'node' ? [this.pivotNodeRow()] : []),
 				this.cruiseSpeedRow(),
 				this.toggle('focusOrbit', t('set.focusOrbit'), t('set.focusOrbit.desc')),
 				this.choice<'motion'>('motion', t('set.motion'), t('set.motion.desc'), [

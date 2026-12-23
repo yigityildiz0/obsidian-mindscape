@@ -66,6 +66,10 @@ export const THEME_MODES: readonly ThemeMode[] = ['soft-dark', 'oled', 'light', 
 export type CruiseMode = 'horizontal' | 'horizontal-rev' | 'vertical' | 'diagonal' | 'auto';
 export const CRUISE_MODES: readonly CruiseMode[] = ['horizontal', 'horizontal-rev', 'vertical', 'diagonal', 'auto'];
 
+/** Pivot point used as the center of auto-orbit rotation. */
+export type CruisePivot = 'center' | 'selected' | 'node';
+export const CRUISE_PIVOTS: readonly CruisePivot[] = ['center', 'selected', 'node'];
+
 /** Curated tint swatches for soft-dark and tinted-light themes. */
 export const THEME_TINT_SWATCHES: readonly string[] = ['#5b84c4', '#c9975a', '#5f9a78', '#8e74c4', '#d17b6f'];
 
@@ -92,6 +96,10 @@ export interface GalaxySettings {
 	cruiseSpeed: number; // 巡航角速度倍率
 	/** Auto-orbit axis and direction mode. */
 	cruiseMode: CruiseMode;
+	/** Auto-orbit center target: whole graph center, selected note, or a pinned note. */
+	cruisePivot: CruisePivot;
+	/** Note path or name used when cruisePivot is 'node' (e.g. 'Ben.md'). */
+	cruisePivotNode: string;
 	/** Global visual theme for the panel and all style presets. */
 	themeMode: ThemeMode;
 	/** Accent/backdrop tint color (#rrggbb) used by soft-dark and tinted-light themes. */
@@ -172,6 +180,8 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	cruise: false,
 	cruiseSpeed: 1,
 	cruiseMode: 'horizontal',
+	cruisePivot: 'center',
+	cruisePivotNode: '',
 	themeMode: 'soft-dark',
 	themeTint: '#5b84c4',
 	controlScheme: 'graph',
@@ -258,6 +268,13 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 		cruiseMode: CRUISE_MODES.includes((sv as Record<string, unknown>)['cruiseMode'] as CruiseMode)
 			? ((sv as Record<string, unknown>)['cruiseMode'] as CruiseMode)
 			: d.cruiseMode,
+		cruisePivot: CRUISE_PIVOTS.includes((sv as Record<string, unknown>)['cruisePivot'] as CruisePivot)
+			? ((sv as Record<string, unknown>)['cruisePivot'] as CruisePivot)
+			: d.cruisePivot,
+		cruisePivotNode:
+			typeof (sv as Record<string, unknown>)['cruisePivotNode'] === 'string'
+				? ((sv as Record<string, unknown>)['cruisePivotNode'] as string).trim()
+				: d.cruisePivotNode,
 		themeMode: THEME_MODES.includes((sv as Record<string, unknown>)['themeMode'] as ThemeMode)
 			? ((sv as Record<string, unknown>)['themeMode'] as ThemeMode)
 			: d.themeMode,

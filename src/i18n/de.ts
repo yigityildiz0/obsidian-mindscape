@@ -325,4 +325,13 @@ export const DE: Dict = {
 	'cache.size': 'Cache: {size} ({n} Notizen)',
 	'cache.clear': 'Cache leeren',
 	'cache.clearConfirm': 'Erneut klicken zum Leeren',
+	'cruise.pivot': 'Drehzentrum',
+	'cruise.pivot.desc': 'Punkt, um den die automatische Drehung kreist',
+	'cruise.pivot.center': 'Graph-Zentrum',
+	'cruise.pivot.selected': 'Ausgewählte Notiz',
+	'cruise.pivot.node': 'Bestimmte Notiz',
+	'cruise.pivotNode': 'Fixierte Zentrumsnotiz',
+	'cruise.pivotNode.desc': 'Pfad oder Name der Notiz (fällt auf das Zentrum zurück, falls verborgen)',
+	'cruise.pivotNode.placeholder': 'z. B. Ich.md',
+	'cruise.pivotNode.useSelected': 'Auswahl übernehmen',
 };

@@ -1,6 +1,6 @@
 import { Menu, Platform } from 'obsidian';
-import type { CruiseMode, GalaxySettings, ThemeMode } from '../settings';
-import { CRUISE_MODES, DEFAULT_SETTINGS, THEME_MODES, THEME_TINT_SWATCHES, formatBytes } from '../settings';
+import type { CruiseMode, CruisePivot, GalaxySettings, ThemeMode } from '../settings';
+import { CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, THEME_MODES, THEME_TINT_SWATCHES, formatBytes } from '../settings';
 import type { StylePreset } from '../render/stylePresets';
 import { STYLE_PRESETS } from '../render/stylePresets';
 import type { ColorTheme } from '../render/colorThemes';
@@ -24,6 +24,9 @@ export interface ControlPanelCallbacks {
 	onCruise: (on: boolean) => void;
 	onCruiseSpeed: () => void;
 	onCruiseMode: (mode: CruiseMode) => void;
+	onCruisePivot: (pivot: CruisePivot) => void;
+	onCruisePivotNode: (note: string) => void;
+	getSelectedPath: () => string | null;
 	onThemeMode: (mode: ThemeMode) => void;
 	onThemeTint: (hex: string) => void;
 	getCacheStats: () => { entries: number; bytes: number };
@@ -119,6 +122,9 @@ export class ControlPanel {
 	private sliders: Slider[] = [];
 	private cruiseBtn: HTMLButtonElement | null = null;
 	private cruiseModeSel: HTMLSelectElement | null = null;
+	private cruisePivotSel: HTMLSelectElement | null = null;
+	private cruisePivotNodeRow: HTMLElement | null = null;
+	private cruisePivotInput: HTMLInputElement | null = null;
 	private themeModeBtns: Partial<Record<ThemeMode, HTMLButtonElement>> = {};
 	private tintRow: HTMLElement | null = null;
 	private tintInput: HTMLInputElement | null = null;
@@ -346,6 +352,47 @@ export class ControlPanel {
 			cb.onCruiseMode(s.cruiseMode);
 		});
 		this.cruiseModeSel = modeSel;
+		const pivotRow = ao.createDiv({ cls: 'gx-orbit-mode-row' });
+		pivotRow.createSpan({ cls: 'gx-orbit-mode-label', text: t('cruise.pivot') });
+		const pivotSel = pivotRow.createEl('select', { cls: 'gx-theme-select gx-orbit-mode-sel', attr: { 'aria-label': t('cruise.pivot') } });
+		for (const p of CRUISE_PIVOTS) pivotSel.createEl('option', { value: p, text: t(`cruise.pivot.${p}`) });
+		pivotSel.value = s.cruisePivot;
+		this.cruisePivotSel = pivotSel;
+
+		const pivotNodeRow = ao.createDiv({ cls: 'gx-orbit-pivot-row' });
+		const pivotInput = pivotNodeRow.createEl('input', {
+			type: 'text',
+			cls: 'gx-orbit-pivot-input',
+			placeholder: t('cruise.pivotNode.placeholder'),
+			attr: { 'aria-label': t('cruise.pivotNode') },
+		});
+		pivotInput.value = s.cruisePivotNode;
+		const applyPivotNode = () => {
+			s.cruisePivotNode = pivotInput.value.trim();
+			cb.onCruisePivotNode(s.cruisePivotNode);
+		};
+		pivotInput.addEventListener('change', applyPivotNode);
+		pivotInput.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter') applyPivotNode();
+		});
+		const useSelBtn = pivotNodeRow.createEl('button', { cls: 'gx-orbit-pivot-btn', text: t('cruise.pivotNode.useSelected') });
+		useSelBtn.addEventListener('click', () => {
+			const sel = cb.getSelectedPath();
+			if (!sel) return;
+			pivotInput.value = sel;
+			applyPivotNode();
+		});
+		this.cruisePivotNodeRow = pivotNodeRow;
+		this.cruisePivotInput = pivotInput;
+		const syncPivotVisibility = () => {
+			pivotNodeRow.toggleClass('is-hidden', s.cruisePivot !== 'node');
+		};
+		syncPivotVisibility();
+		pivotSel.addEventListener('change', () => {
+			s.cruisePivot = pivotSel.value as CruisePivot;
+			syncPivotVisibility();
+			cb.onCruisePivot(s.cruisePivot);
+		});
 		this.sliders.push(new Slider(ao, { label: t('slider.cruise.speed'), min: 0.1, max: 4, step: 0.1, defaultValue: d.cruiseSpeed, get: () => s.cruiseSpeed, set: (v) => (s.cruiseSpeed = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: cb.onCruiseSpeed }));
 
 		// 漫游：一键氛围自动巡游（移动档隐藏——飞掠较重）
@@ -946,6 +993,11 @@ export class ControlPanel {
 		this.cruiseBtn?.setText(this.settings.cruise ? '●' : '○');
 		this.cruiseBtn?.toggleClass('is-on', this.settings.cruise);
 		if (this.cruiseModeSel) this.cruiseModeSel.value = this.settings.cruiseMode;
+		if (this.cruisePivotSel) this.cruisePivotSel.value = this.settings.cruisePivot;
+		if (this.cruisePivotNodeRow) this.cruisePivotNodeRow.toggleClass('is-hidden', this.settings.cruisePivot !== 'node');
+		if (this.cruisePivotInput && this.cruisePivotInput.ownerDocument.activeElement !== this.cruisePivotInput) {
+			this.cruisePivotInput.value = this.settings.cruisePivotNode;
+		}
 		this.buildThemeState();
 		this.refreshStorage();
 		this.unresolvedBtn?.setText(this.unresolvedLabel());

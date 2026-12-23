@@ -82,6 +82,8 @@ export class CameraDirector {
 	cruiseSpeed = 1;
 	/** Rotation axis / direction mode for auto-orbit (zero extra draw calls or allocations). */
 	cruiseMode: CruiseMode = 'horizontal';
+	/** Optional dynamic pivot resolver for auto-orbit (zero allocations; writes into `out`). */
+	resolvePivot: ((out: Vector3) => boolean) | null = null;
 	/** 巡游进行中：即便用户关了巡航，也强制环绕（每腿飞达后有明显运动） */
 	tourActive = false;
 	/** Set by the view (setting + operating system); null = ask the operating system. */
@@ -117,6 +119,7 @@ export class CameraDirector {
 	private tmpDir = new Vector3();
 	private tmpRight = new Vector3();
 	private tmpMove = new Vector3();
+	private tmpPivot = new Vector3();
 	private disposeFns: (() => void)[] = [];
 
 	constructor(
@@ -226,6 +229,11 @@ export class CameraDirector {
 		};
 		if (opts.onDone) this.path.onDone = opts.onDone;
 		this.tween = null;
+		this.cruiseAnchor = null;
+	}
+
+	/** Clear the cached orbit anchor so the next cruise frame re-anchors around the current pivot. */
+	resetCruiseAnchor(): void {
 		this.cruiseAnchor = null;
 	}
 
@@ -530,6 +538,10 @@ export class CameraDirector {
 		if (!flying && this.drifting && this.idleMs > CRUISE.resumeDelayMs) {
 			// 0→满速渐起，无顿挫
 			const ramp = Math.min(Math.max((this.idleMs - CRUISE.resumeDelayMs) / CRUISE.rampUpMs, 0), 1);
+			if (this.resolvePivot?.(this.tmpPivot)) {
+				const k = Math.min(1, 1 - Math.exp(-Math.max(frameS, 0.001) * 5));
+				this.controls.target.lerp(this.tmpPivot, k);
+			}
 			if (!this.cruiseAnchor) {
 				this.tmpOffset.copy(this.camera.position).sub(this.controls.target);
 				this.cruiseAnchor = this.cruiseAnchorStorage.setFromVector3(this.tmpOffset);

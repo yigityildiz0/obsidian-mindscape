@@ -341,4 +341,13 @@ export const EN = {
 	'cache.size': 'Cache: {size} ({n} notes)',
 	'cache.clear': 'Clear cache',
 	'cache.clearConfirm': 'Click again to clear',
+	'cruise.pivot': 'Orbit center',
+	'cruise.pivot.desc': 'Point that auto-orbit rotates around',
+	'cruise.pivot.center': 'Graph center',
+	'cruise.pivot.selected': 'Selected note',
+	'cruise.pivot.node': 'Specific note',
+	'cruise.pivotNode': 'Pinned center note',
+	'cruise.pivotNode.desc': 'Note path or name to orbit around (falls back to graph center if hidden)',
+	'cruise.pivotNode.placeholder': 'e.g. Me.md',
+	'cruise.pivotNode.useSelected': 'Use selected',
 } as const;
