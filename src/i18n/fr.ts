@@ -347,4 +347,6 @@ export const FR: Dict = {
 	'cruise.pivotNode.desc': 'Chemin ou nom de la note (revient au centre si masquée)',
 	'cruise.pivotNode.placeholder': 'ex. Moi.md',
 	'cruise.pivotNode.useSelected': 'Utiliser la sélection',
+	'nav.fullscreen': 'Plein écran',
+	'nav.exitFullscreen': 'Quitter le plein écran',
 };

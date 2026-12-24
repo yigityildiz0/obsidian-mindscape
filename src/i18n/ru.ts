@@ -347,4 +347,6 @@ export const RU: Dict = {
 	'cruise.pivotNode.desc': 'Путь или имя заметки (если скрыта — центр графа)',
 	'cruise.pivotNode.placeholder': 'напр. Я.md',
 	'cruise.pivotNode.useSelected': 'Взять выбранную',
+	'nav.fullscreen': 'На весь экран',
+	'nav.exitFullscreen': 'Выйти из полноэкранного режима',
 };

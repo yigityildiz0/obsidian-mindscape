@@ -350,4 +350,6 @@ export const ZH: Dict = {
 	'cruise.pivotNode.desc': '环绕目标笔记的路径或名称（隐藏时回退到全图中心）',
 	'cruise.pivotNode.placeholder': '例如 我.md',
 	'cruise.pivotNode.useSelected': '使用选中',
+	'nav.fullscreen': '全屏',
+	'nav.exitFullscreen': '退出全屏',
 };

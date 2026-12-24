@@ -334,4 +334,6 @@ export const IT: Dict = {
 	'cruise.pivotNode.desc': 'Percorso o nome della nota (torna al centro se nascosta)',
 	'cruise.pivotNode.placeholder': 'es. Io.md',
 	'cruise.pivotNode.useSelected': 'Usa selezionata',
+	'nav.fullscreen': 'Schermo intero',
+	'nav.exitFullscreen': 'Esci da schermo intero',
 };

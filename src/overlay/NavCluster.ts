@@ -21,6 +21,7 @@ export interface NavClusterCallbacks {
 	onZoomIn(): void;
 	onZoomOut(): void;
 	onHome(): void;
+	onFullscreen?(): void;
 	/** The first-run card was dismissed (persist hintsSeen). */
 	/** The cluster changed its size. */
 	onLayout: () => void;
@@ -36,6 +37,8 @@ export class NavCluster {
 	private root: HTMLElement;
 	private card: HTMLElement | null = null;
 	private helpBtn: HTMLButtonElement;
+	private fsBtn: HTMLButtonElement | null = null;
+	private onFsChange: (() => void) | null = null;
 
 	constructor(
 		parent: HTMLElement,
@@ -48,6 +51,21 @@ export class NavCluster {
 		this.button(col, 'zoom-in', t('nav.zoomIn'), () => cb.onZoomIn());
 		this.button(col, 'zoom-out', t('nav.zoomOut'), () => cb.onZoomOut());
 		this.button(col, 'house', t('nav.home'), () => cb.onHome());
+		if (cb.onFullscreen) {
+			const doc = parent.ownerDocument;
+			this.fsBtn = this.button(col, 'maximize-2', t('nav.fullscreen'), () => cb.onFullscreen?.());
+			const syncFs = () => {
+				if (!this.fsBtn) return;
+				const active = doc.fullscreenElement === parent;
+				setIcon(this.fsBtn, active ? 'minimize-2' : 'maximize-2');
+				const label = t(active ? 'nav.exitFullscreen' : 'nav.fullscreen');
+				this.fsBtn.setAttribute('aria-label', label);
+				this.fsBtn.setAttribute('aria-pressed', String(active));
+			};
+			this.onFsChange = syncFs;
+			doc.addEventListener('fullscreenchange', syncFs);
+			syncFs();
+		}
 		this.helpBtn = this.button(col, 'circle-help', t('nav.help'), () => this.toggleCard(false));
 		this.helpBtn.setAttribute('aria-expanded', 'false');
 		if (firstRun) this.toggleCard(true);
@@ -112,8 +130,13 @@ export class NavCluster {
 	}
 
 	dispose(): void {
+		if (this.onFsChange) {
+			this.root.ownerDocument.removeEventListener('fullscreenchange', this.onFsChange);
+			this.onFsChange = null;
+		}
 		this.root.parentElement?.removeClass('gx-help-open');
 		this.root.remove();
 		this.card = null;
+		this.fsBtn = null;
 	}
 }

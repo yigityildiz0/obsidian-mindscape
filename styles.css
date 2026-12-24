@@ -2058,6 +2058,10 @@ input.gx-tint-picker::-webkit-color-swatch {
 	margin-top: 6px;
 }
 
+.gx-orbit-pivot-row.is-hidden {
+	display: none;
+}
+
 .gx-orbit-pivot-input {
 	flex: 1 1 auto;
 	min-width: 0;

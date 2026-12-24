@@ -39,7 +39,7 @@ flowchart LR
   <sub>Select a note and its neighborhood lights up. All notes in the pictures are invented.</sub>
 </p>
 
-> **New in 1.4.0:** choose the **orbit center** for auto-orbit and multi-axis rotation (*Graph center*, *Selected note*, or a *Specific pinned note* with one-click *Use selected*), alongside 1.3.0's four global themes, tint picker, five rotation modes (`0.1×–4.0×`), cache cleanup, and **18.7× faster** per-note color matching. [All changes](CHANGELOG.md)
+> **New in 1.4.1:** collapsing the left panel now immediately re-centers the graph in the full viewport, the pinned-note input hides cleanly when not in *Specific note* mode, and a new **Fullscreen** button in the corner expands just the 3D view (`Esc` exits). [All changes](CHANGELOG.md)
 
 ## What it does
 
@@ -444,7 +444,7 @@ Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dön�
   <sub>Bir not seçince çevresi aydınlanır. Görsellerdeki bütün notlar uydurmadır.</sub>
 </p>
 
-> **1.4.0 ile gelenler:** Otomatik ve çok eksenli dönüş için **dönüş merkezi** seçimi (*Genel merkez*, *Seçili not* ya da tek tıkla *Seçileni al* destekli *Belirli bir not*); ayrıca 1.3.0 ile gelen dört genel tema, renk tonu seçici, beş dönüş ekseni (`0.1×–4.0×`), önbellek temizleme ve **18,7 kat hızlı** not başı renk eşleştirme. [Bütün değişiklikler](CHANGELOG.md)
+> **1.4.1 ile gelenler:** Sol panel kapatılınca graf artık anında tüm ekranın tam ortasına yerleşir, *Belirli bir not* seçili değilken not kutusu gizlenir ve köşedeki yeni **Tam ekran** düğmesiyle yalnız 3B görünüm tam ekran açılır (`Esc` ile çıkılır). [Bütün değişiklikler](CHANGELOG.md)
 
 ## Ne yapar?
 

@@ -71,6 +71,7 @@ export interface ControlPanelCallbacks {
 	onFilter: (query: string) => void;
 	onLanguage: (pref: LangPref) => void;
 	onPanelWidth: (w: number) => void;
+	onPanelToggle?: (open: boolean) => void;
 	onReset: () => void;
 	runScenario: (s: 'S1' | 'S2' | 'S3') => void;
 }
@@ -1077,6 +1078,7 @@ export class ControlPanel {
 		this.collapseBtn.setText(open ? '−' : '+');
 		this.collapseBtn.setAttribute('aria-expanded', String(open));
 		this.root.parentElement?.toggleClass('gx-panel-open', open);
+		this.cb.onPanelToggle?.(open);
 	}
 
 	/** A docked pane starts with the panel folded; back in a wide pane it opens again unless the user folded it there. */

@@ -334,4 +334,6 @@ export const DE: Dict = {
 	'cruise.pivotNode.desc': 'Pfad oder Name der Notiz (fällt auf das Zentrum zurück, falls verborgen)',
 	'cruise.pivotNode.placeholder': 'z. B. Ich.md',
 	'cruise.pivotNode.useSelected': 'Auswahl übernehmen',
+	'nav.fullscreen': 'Vollbild',
+	'nav.exitFullscreen': 'Vollbild beenden',
 };

@@ -347,4 +347,6 @@ export const PL: Dict = {
 	'cruise.pivotNode.desc': 'Ścieżka lub nazwa notatki (wraca do środka grafu, jeśli ukryta)',
 	'cruise.pivotNode.placeholder': 'np. Ja.md',
 	'cruise.pivotNode.useSelected': 'Użyj zaznaczonej',
+	'nav.fullscreen': 'Pełny ekran',
+	'nav.exitFullscreen': 'Zamknij pełny ekran',
 };

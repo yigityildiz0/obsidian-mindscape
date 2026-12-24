@@ -347,4 +347,6 @@ export const JA: Dict = {
 	'cruise.pivotNode.desc': '周回するノートのパスまたは名前（非表示なら全体中央）',
 	'cruise.pivotNode.placeholder': '例: 私.md',
 	'cruise.pivotNode.useSelected': '選択中を使用',
+	'nav.fullscreen': '全画面',
+	'nav.exitFullscreen': '全画面を終了',
 };

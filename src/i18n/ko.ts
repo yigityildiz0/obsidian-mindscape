@@ -347,4 +347,6 @@ export const KO: Dict = {
 	'cruise.pivotNode.desc': '중심으로 삼을 노트 경로 또는 이름(숨겨진 경우 전체 중앙)',
 	'cruise.pivotNode.placeholder': '예: 나.md',
 	'cruise.pivotNode.useSelected': '선택 항목 사용',
+	'nav.fullscreen': '전체 화면',
+	'nav.exitFullscreen': '전체 화면 종료',
 };

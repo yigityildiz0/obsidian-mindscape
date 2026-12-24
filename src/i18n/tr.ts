@@ -348,4 +348,6 @@ export const TR: Dict = {
 	'cruise.pivotNode.desc': 'Etrafında dönülecek notun yolu ya da adı (grafikte yoksa genel merkez kullanılır)',
 	'cruise.pivotNode.placeholder': 'ör. Ben.md',
 	'cruise.pivotNode.useSelected': 'Seçileni al',
+	'nav.fullscreen': 'Tam ekran',
+	'nav.exitFullscreen': 'Tam ekrandan çık',
 };

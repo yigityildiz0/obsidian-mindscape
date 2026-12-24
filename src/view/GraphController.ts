@@ -1454,6 +1454,7 @@ export class GraphController {
 				onZoomIn: () => this.director?.zoomStep(1),
 				onZoomOut: () => this.director?.zoomStep(-1),
 				onHome: () => this.recenter(),
+				onFullscreen: () => this.toggleFullscreen(),
 				onHintSeen: () => {
 					if (this.settings.hintsSeen) return;
 					this.settings.hintsSeen = true;
@@ -1462,6 +1463,16 @@ export class GraphController {
 			},
 			!this.settings.hintsSeen,
 		);
+	}
+
+	/** Toggle Electron/browser fullscreen strictly on the 3D view container (Esc exits). */
+	private toggleFullscreen(): void {
+		const doc = this.contentEl.ownerDocument;
+		if (doc.fullscreenElement === this.contentEl) {
+			void doc.exitFullscreen?.();
+		} else if (typeof this.contentEl.requestFullscreen === 'function') {
+			void this.contentEl.requestFullscreen();
+		}
 	}
 
 	private bindReducedMotion(): void {
@@ -1732,6 +1743,7 @@ export class GraphController {
 				this.syncPane();
 				this.saveSoon();
 			},
+			onPanelToggle: () => this.syncInsets(),
 			onReset: () => {
 				// 全部重置 = 回到默认「银河」预设（一整套外观复位）
 				this.settings.focusOrbit = DEFAULT_SETTINGS.focusOrbit;

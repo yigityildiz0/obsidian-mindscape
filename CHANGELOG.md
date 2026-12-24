@@ -2,6 +2,15 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-24
+
+### Added
+- **Fullscreen button** in the bottom-right navigation cluster: expands just the 3D Mindscape view to fill the screen (`Esc` or clicking again exits).
+
+### Fixed
+- Collapsing the left panel now immediately resets the horizontal camera view offset, so the graph and any centered pivot note sit dead-center in the full viewport instead of staying shifted right.
+- The pinned center-note input row now hides properly whenever *Graph center* or *Selected note* is selected.
+
 ## [1.4.0] - 2026-12-24
 
 ### Added

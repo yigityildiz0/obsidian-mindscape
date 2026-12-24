@@ -350,4 +350,6 @@ export const EN = {
 	'cruise.pivotNode.desc': 'Note path or name to orbit around (falls back to graph center if hidden)',
 	'cruise.pivotNode.placeholder': 'e.g. Me.md',
 	'cruise.pivotNode.useSelected': 'Use selected',
+	'nav.fullscreen': 'Fullscreen',
+	'nav.exitFullscreen': 'Exit fullscreen',
 } as const;
