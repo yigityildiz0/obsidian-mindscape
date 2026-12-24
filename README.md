@@ -4,6 +4,10 @@
 
 # Mindscape
 
+<p align="center">
+  <img src="assets/logo.svg" width="112" height="112" alt="Mindscape logo">
+</p>
+
 **Explore your Obsidian vault as a cinematic 3D mindscape, with graph-style controls and live AI agent pulses.**
 
 > Based on [Galaxy View](https://github.com/Longwind1984/galaxy-view) by Rick (Longwind1984), MIT. Mindscape is a fork with new controls, presets and agent integration. See [what changed](#what-changed-from-galaxy-view).
