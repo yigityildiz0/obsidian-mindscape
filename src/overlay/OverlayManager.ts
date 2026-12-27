@@ -4,12 +4,14 @@ import { TFile, getAllTags } from 'obsidian';
 import type { GraphData, GraphNode } from '../types';
 import type { AggregateRenderer } from '../render/AggregateRenderer';
 import { getLang, t } from '../i18n';
+import type { LabelMode } from '../settings';
 import { isMarkdownFile } from '../data/graphFiles';
 import {
 	ADAPTIVE_TIER_PX,
 	MAX_ADAPTIVE_SCAN,
 	adaptiveLabelBudget,
 	adaptiveLabelTier,
+	estimateLabelWidth,
 	labelBox,
 	labelBoxesOverlap,
 	type LabelBox,
@@ -18,7 +20,9 @@ import {
 
 
 /** Font sizes (px) of the fixed label kinds; keep in sync with styles.css. */
-const LABEL_PX = { hub: 12, neighbor: 12, hover: 13.5 } as const;
+const LABEL_PX = { hub: 12.5, neighbor: 12, hover: 13.5 } as const;
+/** Length of the thin line between a main note and its name (px); keep in sync with styles.css. */
+const CALLOUT_LINE = 18;
 /** A visible label keeps its place until another label overlaps it by more than this (px). */
 const LABEL_KEEP_MARGIN_X = 6;
 const LABEL_KEEP_MARGIN_Y = 3;
@@ -39,7 +43,9 @@ export interface OverlayCallbacks {
 export class OverlayManager {
 	private root: HTMLElement;
 	/** px = font size used for collision boxes (matches styles.css). */
-	private hubEls: { index: number; el: HTMLElement; px: number }[] = [];
+	private hubEls: { index: number; el: HTMLElement; px: number; callout?: boolean }[] = [];
+	private mainNotes: readonly number[] = [];
+	private labelMode: LabelMode = 'main';
 	private labelPool: HTMLElement[] = [];
 	private neighborEls: { index: number; el: HTMLElement }[] = [];
 	/** Per-frame label boxes, reused (length reset each frame) so update() allocates nothing. */
@@ -47,6 +53,7 @@ export class OverlayManager {
 	private boxCount = 0;
 	/** Last opacity written per label element: skip unchanged writes, and know who was visible. */
 	private opacityOf = new WeakMap<HTMLElement, string>();
+	private fadedAt = new WeakMap<HTMLElement, number>();
 	private hoverEl: HTMLElement;
 	private hoverIndex = -1;
 	private card: HTMLElement;
@@ -134,9 +141,16 @@ export class OverlayManager {
 		this.lastAdaptiveRefresh = -Infinity;
 	}
 
-	setAdaptiveLabels(enabled: boolean): void {
-		if (this.adaptiveLabels === enabled) return;
-		this.adaptiveLabels = enabled;
+	setLabelMode(mode: LabelMode): void {
+		if (this.labelMode === mode) return;
+		this.labelMode = mode;
+		this.adaptiveLabels = mode === 'zoom';
+		this.rebuildHubLabels();
+	}
+
+	/** Main notes of the constellation layout, centre first: they carry a name in the overview. */
+	setMainNotes(indices: readonly number[]): void {
+		this.mainNotes = indices;
 		this.rebuildHubLabels();
 	}
 
@@ -147,7 +161,7 @@ export class OverlayManager {
 	}
 
 	private clearLabelTiers(el: HTMLElement): void {
-		el.removeClass('gx-label-major', 'gx-label-t0', 'gx-label-t1', 'gx-label-t2', 'gx-label-t3', 'gx-label-t4');
+		el.removeClass('gx-label-major', 'gx-label-t0', 'gx-label-t1', 'gx-label-t2', 'gx-label-t3', 'gx-label-t4', 'gx-label-main', 'is-centre');
 	}
 
 	private acquireHubEl(text: string): HTMLElement {
@@ -167,7 +181,19 @@ export class OverlayManager {
 		for (const h of this.hubEls) this.releaseHubEl(h.el);
 		this.hubEls = [];
 		this.lastAdaptiveRefresh = -Infinity;
-		if (this.adaptiveLabels) return;
+		if (this.adaptiveLabels || this.labelMode === 'off') return;
+		if (this.mainNotes.length > 0) {
+			this.hubEls = this.mainNotes.flatMap((index, k) => {
+				const node = this.data.nodes[index];
+				if (!node) return [];
+				const el = this.acquireHubEl(node.name);
+				el.addClass('gx-label-main');
+				el.toggleClass('is-centre', k === 0);
+				el.setCssProps({ '--gx-tick': this.renderer.nodeColorHex(index) });
+				return [{ index, el, px: LABEL_PX.hub, callout: true }];
+			});
+			return;
+		}
 		this.hubEls = this.rankedLabels.slice(0, this.hubBudget).map(({ index, node }) => ({
 			index,
 			el: this.acquireHubEl(node.name),
@@ -407,9 +433,9 @@ export class OverlayManager {
 				continue;
 			}
 			this.setOpacity(el, '0.88');
-			el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 12).toFixed(1)}px, 0)`;
+			el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 6 - this.renderer.screenRadius(index, this.renderer.cameraDistanceTo(index))).toFixed(1)}px, 0)`;
 		}
-		for (const { index, el, px } of this.hubEls) {
+		for (const { index, el, px, callout } of this.hubEls) {
 			if (this.focusFilter && !this.focusFilter(index)) {
 				this.setOpacity(el, '0');
 				continue;
@@ -420,6 +446,15 @@ export class OverlayManager {
 				continue;
 			}
 			const dist = this.renderer.cameraDistanceTo(index);
+			if (callout) {
+				// names on the far side step back with their notes
+				const alpha = 1 - 0.74 * this.renderer.depthOf(dist);
+				const x = p.x + this.renderer.screenRadius(index, dist) + 3;
+				const free = index !== this.hoverIndex && index !== this.cardIndex && this.claimCallout(index, x, p.y, px, this.wasShown(el));
+				this.fadeCallout(el, free ? alpha.toFixed(2) : '0', now);
+				if (free) el.style.transform = `translate3d(${x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0)`;
+				continue;
+			}
 			const a = this.adaptiveLabels
 				? el.hasClass('gx-label-major')
 					? 0.96
@@ -457,6 +492,21 @@ export class OverlayManager {
 	private claim(index: number, x: number, y: number, px: number, wasShown: boolean): boolean {
 		const box = (this.boxPool[this.boxCount] ??= { left: 0, top: 0, right: 0, bottom: 0 });
 		labelBox(this.data.nodes[index]?.name ?? '', x, y, px * this.labelScale, box);
+		return this.take(box, wasShown);
+	}
+
+	/** Same for a name that stands to the right of its note at the end of a thin line. */
+	private claimCallout(index: number, x: number, y: number, px: number, wasShown: boolean): boolean {
+		const box = (this.boxPool[this.boxCount] ??= { left: 0, top: 0, right: 0, bottom: 0 });
+		const size = px * this.labelScale;
+		box.left = x;
+		box.right = x + CALLOUT_LINE + estimateLabelWidth(this.data.nodes[index]?.name ?? '', size);
+		box.top = y - size * 0.8;
+		box.bottom = y + size * 0.8;
+		return this.take(box, wasShown);
+	}
+
+	private take(box: LabelBox, wasShown: boolean): boolean {
 		const mx = wasShown ? LABEL_KEEP_MARGIN_X : 0;
 		const my = wasShown ? LABEL_KEEP_MARGIN_Y : 0;
 		for (let i = 0; i < this.boxCount; i++) {
@@ -470,6 +520,23 @@ export class OverlayManager {
 	private wasShown(el: HTMLElement): boolean {
 		const v = this.opacityOf.get(el);
 		return v !== undefined && v !== '0';
+	}
+
+	/**
+	 * Names appear and vanish with a fade, but follow the depth without one: a transition restarted on
+	 * every frame would keep the whole window compositing at the display rate.
+	 */
+	private fadeCallout(el: HTMLElement, v: string, now: number): void {
+		const old = this.opacityOf.get(el);
+		if (old === v) return;
+		if (v === '0' || old === undefined || old === '0') {
+			el.setCssProps({ transition: '' });
+			this.fadedAt.set(el, now);
+		} else {
+			if (now - (this.fadedAt.get(el) ?? 0) < 200) return;
+			el.setCssProps({ transition: 'none' });
+		}
+		this.setOpacity(el, v);
 	}
 
 	private setOpacity(el: HTMLElement, v: string): void {

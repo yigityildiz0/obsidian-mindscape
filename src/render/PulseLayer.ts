@@ -38,10 +38,12 @@ export interface PulseInput {
 	lane: string;
 	color: string;
 	linkedToPrev: boolean;
+	/** The agent changed the note: rings and sparks close in on it instead of opening. */
+	writes?: boolean;
 	style: PulseStyle;
 }
 
-type EffectKind = 'halo' | 'ring' | 'comet' | 'jump' | 'flash';
+type EffectKind = 'halo' | 'ring' | 'comet' | 'jump' | 'flash' | 'lock' | 'beam' | 'spark' | 'orbit';
 
 interface Effect {
 	kind: EffectKind;
@@ -52,6 +54,7 @@ interface Effect {
 	dur: number;
 	intensity: number;
 	still: boolean;
+	inward: boolean;
 }
 
 interface Lane {
@@ -70,12 +73,17 @@ const LANE_MEMORY = 6;
 const TRAIL = 10;
 const JUMP_DOTS = 14;
 const FLASH_SEGS = 12;
-const MAX_POINTS = MAX_EFFECTS * (TRAIL + 2) + MAX_EFFECTS; // comets/jumps + heat glows
+const SPARKS = 18;
+const BEAM_GLOWS = 16;
+const MOONS = 3;
+const MOON_TRAIL = 6;
+const MAX_POINTS = MAX_EFFECTS * 20 + MAX_EFFECTS; // the richest effect (orbit, sparks) + heat glows
 const MAX_SEGMENTS = MAX_EFFECTS * FLASH_SEGS + MAX_LANES * LANE_MEMORY;
 
 const KIND_GLOW = 0;
 const KIND_RING = 1;
 const KIND_DOT = 2;
+const KIND_LOCK = 3;
 
 const VERT = /* glsl */ `
 attribute float aSize;
@@ -86,6 +94,7 @@ uniform float uPixelScale;
 varying vec3 vColor;
 varying float vAlpha;
 varying float vKind;
+varying float vPx;
 void main() {
 	vec4 mv = modelViewMatrix * vec4(position, 1.0);
 	gl_Position = projectionMatrix * mv;
@@ -93,20 +102,33 @@ void main() {
 	vColor = aColor;
 	vAlpha = aAlpha;
 	vKind = aKind;
+	vPx = gl_PointSize;
 }`;
 
 const FRAG = /* glsl */ `
 varying vec3 vColor;
 varying float vAlpha;
 varying float vKind;
+varying float vPx;
 void main() {
 	vec2 p = gl_PointCoord * 2.0 - 1.0;
 	float d = length(p);
-	if (d > 1.0) discard;
+	if (d > 1.0 && vKind < 2.5) discard;
+	float px = 2.0 / vPx;
 	float a;
 	if (vKind < 0.5) a = exp(-d * d * 3.5) * (1.0 - smoothstep(0.85, 1.0, d));
-	else if (vKind < 1.5) a = smoothstep(0.18, 0.0, abs(d - 0.78));
-	else a = exp(-d * d * 6.0);
+	else if (vKind < 1.5) {
+		// a crisp line with a soft skirt
+		float e = abs(d - 0.86);
+		a = smoothstep(px * 2.2, px * 0.8, e) + 0.35 * smoothstep(0.13, 0.0, e);
+	} else if (vKind < 2.5) a = exp(-d * d * 6.0);
+	else {
+		// target lock: four corner brackets, the fraction of vKind turns them
+		float r = (vKind - 3.0) * 6.2831853;
+		vec2 q = abs(mat2(cos(r), -sin(r), sin(r), cos(r)) * p);
+		float side = abs(max(q.x, q.y) - 0.66);
+		a = smoothstep(px * 2.4, px * 1.0, side) * step(0.38, min(q.x, q.y));
+	}
 	gl_FragColor = vec4(vColor, vAlpha * a);
 	// no-ops inside the composer; color-correct when the Low tier renders straight to the canvas
 	#include <tonemapping_fragment>
@@ -174,6 +196,7 @@ export class PulseLayer {
 		this.lineGeo.setAttribute('position', new BufferAttribute(this.lPos, 3).setUsage(DynamicDrawUsage));
 		this.lineGeo.setAttribute('color', new BufferAttribute(this.lCol, 4).setUsage(DynamicDrawUsage));
 		this.lineMat = new LineBasicMaterial({
+			fog: false,
 			vertexColors: true,
 			transparent: true,
 			depthTest: false,
@@ -243,8 +266,13 @@ export class PulseLayer {
 		}
 		const name = style.name;
 		const hasPrev = prev >= 0 && prev !== node;
-		if (name === 'minimal' || name === 'comet' || name === 'synapse' || name === 'constellation') this.add('halo', node, node, color, dur, I, false);
-		if (name === 'comet' || name === 'ripple') this.add('ring', node, node, color, dur, I, false);
+		const inward = input.writes === true;
+		if (name === 'minimal' || name === 'comet' || name === 'synapse' || name === 'constellation' || name === 'beam') this.add('halo', node, node, color, dur, I, false);
+		if (name === 'comet' || name === 'ripple') this.add('ring', node, node, color, dur, I, false, inward);
+		if (name === 'ripple') this.add('ring', node, node, color, dur * 1.45, I * 0.7, false, inward);
+		if (name === 'target') this.add('lock', node, node, color, dur, I, false, inward);
+		if (name === 'spark') this.add('spark', node, node, color, dur, I, false, inward);
+		if (name === 'orbit') this.add('orbit', node, node, color, dur * 1.6, I, false, inward);
 		if (name === 'heat') {
 			const h = this.heat.get(node);
 			if (h) {
@@ -255,7 +283,8 @@ export class PulseLayer {
 				if (this.heat.size > MAX_EFFECTS / 2) this.dropCoolest();
 			}
 		}
-		if (hasPrev && name !== 'minimal' && name !== 'ripple') {
+		if (hasPrev && name === 'beam') this.add('beam', node, prev, color, dur, I, false, inward);
+		else if (hasPrev && name !== 'minimal' && name !== 'ripple' && name !== 'orbit') {
 			if (input.linkedToPrev) {
 				this.add('comet', node, prev, color, dur, I, false);
 				if (name === 'synapse') this.add('flash', node, prev, color, dur, I, false);
@@ -287,11 +316,11 @@ export class PulseLayer {
 		return lane;
 	}
 
-	private add(kind: EffectKind, node: number, from: number, color: Color, dur: number, intensity: number, still: boolean): void {
+	private add(kind: EffectKind, node: number, from: number, color: Color, dur: number, intensity: number, still: boolean, inward = false): void {
 		// heat glows share the live-effect budget (MAX_EFFECTS in total)
 		let recycled: Effect | undefined;
 		while (this.effects.length > 0 && this.effects.length >= MAX_EFFECTS - this.heat.size) recycled = this.effects.shift();
-		const e: Effect = recycled ?? { kind, node, from, color, age: 0, dur, intensity, still };
+		const e: Effect = recycled ?? { kind, node, from, color, age: 0, dur, intensity, still, inward };
 		e.kind = kind;
 		e.node = node;
 		e.from = from;
@@ -300,6 +329,7 @@ export class PulseLayer {
 		e.dur = Math.max(dur, 0.3);
 		e.intensity = intensity;
 		e.still = still;
+		e.inward = inward;
 		this.effects.push(e);
 	}
 
@@ -373,7 +403,8 @@ export class PulseLayer {
 			}
 			case 'ring': {
 				this.host.nodePosition(e.node, this.a);
-				this.point(this.a, e.color, r * (3 + 14 * easeOut(t)) * (0.8 + 0.2 * I), Math.min(1, 0.8 * I) * (1 - t), KIND_RING);
+				const open = e.inward ? 1 - easeOut(t) : easeOut(t);
+				this.point(this.a, e.color, r * (3 + 14 * open) * (0.8 + 0.2 * I), Math.min(1, 0.8 * I) * (1 - t) * fadeIn, KIND_RING);
 				return;
 			}
 			case 'comet': {
@@ -401,6 +432,72 @@ export class PulseLayer {
 					if (uk > reveal) break;
 					arcPoint(this.a.x, this.a.y, this.a.z, this.b.x, this.b.y, this.b.z, 0.35, uk, this.q);
 					this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * 1.3, alpha, KIND_DOT);
+				}
+				return;
+			}
+			case 'lock': {
+				// brackets close in from outside, snap at a third of the time, hold, let go
+				this.host.nodePosition(e.node, this.a);
+				const snap = easeOut(clamp01(t / 0.34));
+				const go = clamp01((t - 0.7) / 0.3);
+				const alpha = Math.min(1, I) * fadeIn * (1 - go);
+				this.point(this.a, e.color, r * (16 - 10.5 * snap + 3 * go), alpha, KIND_LOCK + 0.125 * (1 - snap));
+				this.point(this.a, e.color, r * (4.2 + (e.inward ? 2.4 : 1.2) * Math.sin(Math.PI * clamp01((t - 0.3) / 0.4))), alpha * snap * 0.8, KIND_RING);
+				if (t > 0.3) this.point(this.a, e.color, r * 6, 0.7 * alpha * Math.pow(1 - clamp01((t - 0.3) / 0.5), 2), KIND_GLOW);
+				return;
+			}
+			case 'beam': {
+				// the whole way charges up from the last note, holds as one bright line, then drains into the new one
+				this.host.nodePosition(e.from, this.a);
+				this.host.nodePosition(e.node, this.b);
+				const head = easeOut(clamp01(t / 0.32));
+				const tail = Math.pow(clamp01((t - 0.55) / 0.45), 1.6);
+				const flicker = 0.88 + 0.12 * Math.sin(e.age * 34);
+				let px = 0;
+				let py = 0;
+				let pz = 0;
+				for (let k = 0; k <= FLASH_SEGS; k++) {
+					arcPoint(this.a.x, this.a.y, this.a.z, this.b.x, this.b.y, this.b.z, bow, tail + ((head - tail) * k) / FLASH_SEGS, this.q);
+					if (k > 0 && head > tail) this.segment(px, py, pz, this.q.x, this.q.y, this.q.z, e.color, Math.min(1, I) * flicker);
+					px = this.q.x;
+					py = this.q.y;
+					pz = this.q.z;
+				}
+				for (let k = 0; k <= BEAM_GLOWS; k++) {
+					arcPoint(this.a.x, this.a.y, this.a.z, this.b.x, this.b.y, this.b.z, bow, tail + ((head - tail) * k) / BEAM_GLOWS, this.q);
+					this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * (k === BEAM_GLOWS ? 4.4 : 2.4), Math.min(1, I) * (k === BEAM_GLOWS ? 0.95 : 0.3) * flicker * (1 - tail * tail), KIND_GLOW);
+				}
+				return;
+			}
+			case 'spark': {
+				// reading throws sparks out in every direction, writing pulls them in
+				this.host.nodePosition(e.node, this.a);
+				const u = e.inward ? 1 - easeOut(clamp01(t / 0.7)) : easeOut(t);
+				this.point(this.a, e.color, r * 6, Math.min(1, 0.9 * I) * (e.inward ? clamp01((t - 0.45) / 0.2) * (1 - t) * 1.6 : Math.pow(1 - t, 3)), KIND_GLOW);
+				for (let k = 0; k < SPARKS; k++) {
+					const y = 1 - (2 * (k + 0.5)) / SPARKS;
+					const ring = Math.sqrt(1 - y * y);
+					const turn = k * 2.399963 + e.node;
+					const reach = r * (3 + 8 * u) * (0.6 + 0.4 * Math.abs(Math.sin(k * 7.3 + e.node)));
+					this.pointXYZ(this.a.x + Math.cos(turn) * ring * reach, this.a.y + y * reach, this.a.z + Math.sin(turn) * ring * reach, e.color, r * 1.5 * (1 - 0.5 * t), Math.min(1, I) * fadeIn * (1 - t), KIND_DOT);
+				}
+				return;
+			}
+			case 'orbit': {
+				// small moons on tilted tracks around the note
+				this.host.nodePosition(e.node, this.a);
+				const alpha = Math.min(1, I) * fadeIn * (1 - Math.pow(t, 3));
+				const reach = r * (e.inward ? 5.5 - 3 * easeOut(t) : 2.8 + 1.6 * easeOut(t));
+				this.point(this.a, e.color, r * 5, 0.4 * alpha, KIND_GLOW);
+				for (let m = 0; m < MOONS; m++) {
+					const tilt = (m * Math.PI) / MOONS + 0.35;
+					for (let k = 0; k < MOON_TRAIL; k++) {
+						const w = e.age * (3.4 + 0.5 * m) - k * 0.17 + m * 2.1;
+						const c = Math.cos(w) * reach;
+						const s = Math.sin(w) * reach;
+						const fall = 1 - k / MOON_TRAIL;
+						this.pointXYZ(this.a.x + c * Math.cos(tilt), this.a.y + s * 0.92, this.a.z + c * Math.sin(tilt), e.color, r * (k === 0 ? 2 : 1.3 * fall), alpha * fall, KIND_DOT);
+					}
 				}
 				return;
 			}

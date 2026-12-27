@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { demandIntervalMs, frameDemand, type FrameDemandInput } from '../src/timing/renderDemand';
+import { cruiseIntervalMs, demandIntervalMs, frameDemand, type FrameDemandInput } from '../src/timing/renderDemand';
 import { TIERS } from '../src/quality/tiers';
 
 const still: FrameDemandInput = {
@@ -12,6 +12,14 @@ const still: FrameDemandInput = {
 	reducedMotion: false,
 	bench: false,
 };
+
+describe('idle rotation frame rate', () => {
+	it('follows the setting in front and drops to 30 behind another window', () => {
+		expect(cruiseIntervalMs(60, true)).toBeCloseTo(1000 / 60);
+		expect(cruiseIntervalMs(0, true)).toBe(0); // display rate
+		expect(cruiseIntervalMs(60, false)).toBeCloseTo(1000 / 30);
+	});
+});
 
 describe('render on demand', () => {
 	it('a settled, still scene with no ambient motion is idle', () => {

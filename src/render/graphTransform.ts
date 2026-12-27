@@ -33,6 +33,8 @@ export function fitGraphPositions(
 	nodeCount: number,
 	maxRadius: number,
 	nodeWeights?: ArrayLike<number>,
+	/** Note that stays exactly at the origin (pinned centre); -1 = the weighted middle of the graph. */
+	pinned = -1,
 ): GraphDisplayTransform {
 	const count = Math.min(
 		Math.max(Math.floor(nodeCount), 0),
@@ -66,6 +68,12 @@ export function fitGraphPositions(
 		cx /= count;
 		cy /= count;
 		cz /= count;
+	}
+
+	if (pinned >= 0 && pinned < count) {
+		cx = finite(source[pinned * 3]);
+		cy = finite(source[pinned * 3 + 1]);
+		cz = finite(source[pinned * 3 + 2]);
 	}
 
 	let sourceRadius = 0;

@@ -43,7 +43,7 @@ flowchart LR
   <sub>Select a note and its neighborhood lights up. All notes in the pictures are invented.</sub>
 </p>
 
-> **New in 1.4.1:** collapsing the left panel now immediately re-centers the graph in the full viewport, the pinned-note input hides cleanly when not in *Specific note* mode, and a new **Fullscreen** button in the corner expands just the 3D view (`Esc` exits). [All changes](CHANGELOG.md)
+> **New in 1.5.0:** the graph grows out of its center note as a loose 3D cloud of main notes and their side notes, a new **Hologram** look, a redrawn **Minimal**, a **return delay** for the center note, a topic legend, four new agent pulse effects, and far less drawing while nothing changes. [All changes](CHANGELOG.md)
 
 ## What it does
 
@@ -283,11 +283,14 @@ Everyday tuning (bloom, physics, appearance, backdrop, cruise, tour, filter, tag
 | | Follow the active note | The camera flies to the note you open elsewhere. Off by default |
 | Display | Theme | *Soft dark*, *OLED pure black*, *Light*, or *Tinted light* |
 | | Tint color | Shown for *Soft dark* and *Tinted light*; custom hue for panel and backdrop |
-| | Starfield background, zoom-aware labels | Toggles |
+| | Starfield background | Toggle |
+| | Note names | Off, main notes, or by zoom |
 | | Label size | 80 to 160 % |
 | Quality and motion | Idle cruise | Drift around the graph after a few seconds without input (off by default) |
 | | Rotation axis | *Horizontal →*, *Horizontal ←*, *Vertical ↕*, *Diagonal ⤢*, *Multi-axis (auto)* |
 | | Cruise speed | `0.1×` to `4.0×` multiplier |
+| | Return delay | Seconds to wait after a click or drag before the view returns to its center and turns again (1 to 60, or never) |
+| | Center halo | A thin turning ring around the pinned center note |
 | | Orbit after clicking a note | Slowly circle a note after flying to it |
 | | Motion | System, Reduced or Full. Reduced stops drifting, twinkling and idle cruise |
 | | Light along links | The flow effect on the selected note |
@@ -448,7 +451,7 @@ Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dön�
   <sub>Bir not seçince çevresi aydınlanır. Görsellerdeki bütün notlar uydurmadır.</sub>
 </p>
 
-> **1.4.1 ile gelenler:** Sol panel kapatılınca graf artık anında tüm ekranın tam ortasına yerleşir, *Belirli bir not* seçili değilken not kutusu gizlenir ve köşedeki yeni **Tam ekran** düğmesiyle yalnız 3B görünüm tam ekran açılır (`Esc` ile çıkılır). [Bütün değişiklikler](CHANGELOG.md)
+> **1.5.0 ile gelenler:** Graf artık merkez nottan çıkan ana notlar ve çevrelerindeki yan notlarla dağınık bir 3B bulut olarak kurulur. Yeni **Hologram** görünümü, baştan çizilen **Sade**, **merkeze dönüş süresi**, konu göstergesi, dört yeni ajan nabzı ve hareketsizken duran çizim eklendi. [Bütün değişiklikler](CHANGELOG.md)
 
 ## Ne yapar?
 

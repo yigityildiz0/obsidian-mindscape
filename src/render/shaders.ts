@@ -20,11 +20,18 @@ export const NODE_VERTEX_SHADER = /* glsl */ `
 attribute float aSize;
 attribute float aGhost;
 attribute float aDim;
+attribute float aMain;
 varying vec3 vColor;
 varying float vGhost;
 varying float vDim;
 varying float vHub;
 varying float vCoverage;
+varying float vMain;
+varying float vPx;
+varying float vFade;
+uniform float uDepth; // 0 = off; how much the far side of the graph recedes
+uniform float uDepthNear;
+uniform float uDepthFar;
 uniform float uPixelScale; // drawingBufferHeight / (2·tan(fov/2))
 uniform float uSizeMul; // 控制面板「节点大小」倍率
 uniform float uMaxPoint; // 设备像素钳制：穿行星团时防满屏大精灵打爆填充率（M3）
@@ -46,6 +53,9 @@ void main() {
 	// keep the disk's energy when clamping tiny points up to the floor
 	vCoverage = clamp((px * px) / max(uMinPoint * uMinPoint, 0.0001), 0.12, 1.0);
 	gl_PointSize = max(px, uMinPoint) * uSpriteScale;
+	vMain = aMain;
+	vPx = max(px, uMinPoint);
+	vFade = 1.0 - uDepth * clamp((-mv.z - uDepthNear) / max(uDepthFar - uDepthNear, 1.0), 0.0, 1.0);
 	gl_Position = projectionMatrix * mv;
 }
 `;
@@ -56,6 +66,11 @@ varying float vGhost;
 varying float vDim;
 varying float vHub;
 varying float vCoverage;
+varying float vMain;
+varying float vPx;
+varying float vFade;
+uniform float uNodeStyle; // 0 = glowing orb, 1 = core + ring, 2 = flat dot
+uniform float uTime;
 uniform float uLightMode; // 0 = 深空（白热核心），1 = 晨昼（墨水圆盘 + rim）
 uniform float uDiskR; // disk radius in sprite space (0.5 = no halo room)
 uniform float uHalo; // soft outer halo strength (dark mode, quality tiers with halo)
@@ -85,7 +100,30 @@ void main() {
 	}
 	float alpha = disk + halo * (1.0 - disk);
 	vec3 rgb = (col * disk + vColor * halo * (1.0 - disk)) / max(alpha, 0.0001);
-	alpha *= mix(1.0, 0.45, vGhost) * vDim * vCoverage;
+
+	if (uNodeStyle > 1.5) {
+		alpha = disk;
+		rgb = mix(vColor, vColor * 0.72, rim * uLightMode);
+	} else if (uNodeStyle > 0.5) {
+		// core + ring: too small to resolve a ring, it stays a plain bright dot
+		float rf = smoothstep(7.0, 15.0, vPx);
+		float px = fwidth(d);
+		float coreR = R * mix(0.95, mix(0.40, 0.46, vMain), rf);
+		float coreA = 1.0 - smoothstep(coreR - px, coreR + px, d);
+		float ringW = max(R * 0.045, px * 0.55);
+		float ringA = (1.0 - smoothstep(ringW, ringW + px, abs(d - R * 0.90))) * rf;
+		float glass = (1.0 - smoothstep(R * 0.86, R * 0.90, d)) * 0.13 * rf;
+		float turn = atan(uv.y, uv.x) + 6.2831853 + uTime * 0.18;
+		float seg = fract(turn / 6.2831853 * 3.0);
+		float arcs = smoothstep(0.0, 0.03, seg) * smoothstep(0.64, 0.61, seg);
+		float outer = (1.0 - smoothstep(ringW * 0.8, ringW * 0.8 + px, abs(d - R * 1.34))) * arcs * vMain * rf;
+		float glow = exp(-pow(d / (R * 0.95), 2.0) * 2.2) * 0.34 * dark * (0.55 + 0.45 * vMain) * smoothstep(0.5, 0.36, d);
+		float hot = (1.0 - smoothstep(0.0, coreR, d)) * 0.8 * dark * (1.0 - vGhost);
+		float lines = clamp(coreA + ringA * 0.85 + outer * 0.6, 0.0, 1.0);
+		alpha = clamp(lines + (glass + glow) * (1.0 - lines), 0.0, 1.0);
+		rgb = mix(vColor, vec3(1.0), hot * coreA);
+	}
+	alpha *= mix(1.0, 0.45, vGhost) * vDim * vCoverage * vFade;
 	if (alpha < 0.003) discard;
 	gl_FragColor = vec4(rgb, alpha);
 	#include <tonemapping_fragment>

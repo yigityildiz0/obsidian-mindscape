@@ -149,6 +149,55 @@ describe('WindowFrameLoop', () => {
 	});
 });
 
+describe('WindowFrameLoop with a frame cap', () => {
+	class TimedWindow extends FakeFrameWindow {
+		timers = new Map<number, () => void>();
+		waits: number[] = [];
+		private n = 1;
+		setTimeout(callback: () => void, ms: number): number {
+			this.waits.push(ms);
+			this.timers.set(this.n, callback);
+			return this.n++;
+		}
+		clearTimeout(id: number): void {
+			this.timers.delete(id);
+		}
+	}
+
+	it('waits on a timer instead of asking for every display frame', () => {
+		const w = new TimedWindow();
+		const onFrame = vi.fn();
+		const loop = new WindowFrameLoop(onFrame);
+		loop.setMinInterval(1000 / 30);
+		loop.setOwner(w);
+		w.fire(1, 100);
+		expect(w.pendingIds).toEqual([]);
+		expect(w.timers.size).toBe(1);
+		expect(w.waits[0]).toBeCloseTo(25.3, 1);
+		[...w.timers.values()][0]!();
+		expect(w.pendingIds).toEqual([2]);
+	});
+
+	it('input cuts the wait short, sleep and dispose drop the timer', () => {
+		const w = new TimedWindow();
+		const loop = new WindowFrameLoop(vi.fn());
+		loop.setMinInterval(1000 / 30);
+		loop.setOwner(w);
+		w.fire(1, 100);
+		loop.wake();
+		expect(w.timers.size).toBe(0);
+		expect(w.pendingIds).toEqual([2]);
+		w.fire(2, 140);
+		expect(w.timers.size).toBe(1);
+		loop.sleep();
+		expect(w.timers.size).toBe(0);
+		loop.wake();
+		w.fire(3, 200);
+		loop.dispose();
+		expect(w.timers.size).toBe(0);
+	});
+});
+
 describe('WindowFrameLoop render on demand', () => {
 	it('sleeping from inside a frame stops requesting frames; wake resumes with a fresh clock', () => {
 		const a = new FakeFrameWindow();

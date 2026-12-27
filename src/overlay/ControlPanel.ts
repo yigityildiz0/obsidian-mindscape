@@ -1,8 +1,8 @@
 import { Menu, Platform } from 'obsidian';
-import type { CruiseMode, CruisePivot, GalaxySettings, ThemeMode } from '../settings';
-import { CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, THEME_MODES, THEME_TINT_SWATCHES, formatBytes } from '../settings';
+import type { CruiseMode, CruisePivot, GalaxySettings, LabelMode, ThemeMode } from '../settings';
+import { CRUISE_FPS, CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, LABEL_MODES, LABEL_SCALE, NODE_STYLES, RESUME_DELAY, THEME_MODES, THEME_TINT_SWATCHES, formatBytes } from '../settings';
 import type { StylePreset } from '../render/stylePresets';
-import { STYLE_PRESETS } from '../render/stylePresets';
+import { FEATURED_PRESETS, STYLE_PRESETS } from '../render/stylePresets';
 import type { ColorTheme } from '../render/colorThemes';
 import { COLOR_THEMES } from '../render/colorThemes';
 import { getLang, t, LANGS } from '../i18n';
@@ -19,7 +19,11 @@ export interface ControlPanelCallbacks {
 	onBloom: () => void;
 	onPhysics: () => void;
 	onLook: () => void;
-	onAdaptiveLabels: (on: boolean) => void;
+	onLabelMode: (mode: LabelMode) => void;
+	onPinHalo: () => void;
+	/** Named colours of the graph with their note counts; empty when the colours carry no names. */
+	getTopics: () => { label: string; color: string; count: number }[];
+	onTopicFocus: (color: string | null) => void;
 	onSpace: () => void;
 	onCruise: (on: boolean) => void;
 	onCruiseSpeed: () => void;
@@ -77,11 +81,11 @@ export interface ControlPanelCallbacks {
 }
 
 const SEC = { look: 'look', space: 'space', physics: 'physics', bloom: 'bloom' } as const;
-const SECTION_DEFS: { id: string; group: 'look' | 'physics' | 'bloom' | 'space'; key: Parameters<typeof t>[0] }[] = [
-	{ id: SEC.look, group: 'look', key: 'panel.sec.look' },
-	{ id: SEC.space, group: 'space', key: 'panel.sec.space' },
-	{ id: SEC.physics, group: 'physics', key: 'panel.sec.physics' },
-	{ id: SEC.bloom, group: 'bloom', key: 'panel.sec.bloom' },
+const SECTION_DEFS: { id: string; group: 'look' | 'physics' | 'bloom' | 'space' }[] = [
+	{ id: SEC.look, group: 'look' },
+	{ id: SEC.space, group: 'space' },
+	{ id: SEC.physics, group: 'physics' },
+	{ id: SEC.bloom, group: 'bloom' },
 ];
 
 /** Preset names are translated per language; zh keeps the upstream Chinese name. */
@@ -92,6 +96,7 @@ const I18N_PRESET_NAMES: Record<string, Parameters<typeof t>[0]> = {
 	deepfield: 'preset.name.deepfield',
 	nebula: 'preset.name.nebula',
 	minimal: 'preset.name.minimal',
+	hologram: 'preset.name.hologram',
 	fireworks: 'preset.name.fireworks',
 	supernova: 'preset.name.supernova',
 	cortex: 'preset.name.cortex',
@@ -121,29 +126,23 @@ export class ControlPanel {
 	private root: HTMLElement;
 	private body: HTMLElement;
 	private sliders: Slider[] = [];
-	private cruiseBtn: HTMLButtonElement | null = null;
-	private cruiseModeSel: HTMLSelectElement | null = null;
-	private cruisePivotSel: HTMLSelectElement | null = null;
-	private cruisePivotNodeRow: HTMLElement | null = null;
-	private cruisePivotInput: HTMLInputElement | null = null;
+	/** Re-read the settings after a preset, reset or import. */
+	private refreshers: (() => void)[] = [];
+	private topicHost: HTMLElement | null = null;
+	private topicFocus: string | null = null;
 	private themeModeBtns: Partial<Record<ThemeMode, HTMLButtonElement>> = {};
 	private tintRow: HTMLElement | null = null;
 	private tintInput: HTMLInputElement | null = null;
 	private tintSwatches: HTMLButtonElement[] = [];
 	private cacheInfoEl: HTMLElement | null = null;
 	private lightNotes: HTMLElement[] = [];
-	private unresolvedBtn: HTMLButtonElement | null = null;
-	private orphanBtn: HTMLButtonElement | null = null;
 	private tagBtn: HTMLButtonElement | null = null;
 	private tagHost: HTMLElement | null = null;
 	private tagOptionsHost: HTMLElement | null = null;
 	private tagColorBtn: HTMLButtonElement | null = null;
 	private tagHubsBtn: HTMLButtonElement | null = null;
 	private tagHubSliderHost: HTMLElement | null = null;
-	private sizeByBtn: HTMLButtonElement | null = null;
-	private adaptiveLabelsBtn: HTMLButtonElement | null = null;
 	private themeSel: HTMLSelectElement | null = null;
-	private starfieldBtn: HTMLButtonElement | null = null;
 	private tourPlayBtn: HTMLButtonElement | null = null;
 	private presetHost: HTMLElement | null = null;
 	private secBadges: Record<string, { badge: HTMLElement; restore: HTMLElement }> = {};
@@ -192,72 +191,68 @@ export class ControlPanel {
 		const s = this.settings;
 		const d = DEFAULT_SETTINGS;
 
-		// —— 常用 ——
-		const row1 = body.createDiv({ cls: 'galaxy-panel-row' });
+		// —— always at hand: search, back to the centre, looks ——
+		const row1 = body.createDiv({ cls: 'galaxy-panel-row gx-quick' });
 		row1.createEl('button', { text: t('panel.search') }).addEventListener('click', cb.onSearch);
 		row1.createEl('button', { text: t('panel.recenter') }).addEventListener('click', cb.onRecenter);
-
-		// —— Tema (genel; tüm ön ayarlara uygulanır) ——
-		this.buildThemeBar(body, cb);
-
-		// —— 外观区 ——
-		body.createDiv({ cls: 'gx-zone-h', text: t('zone.look') });
 		this.presetHost = body.createDiv({ cls: 'gx-preset-host' });
 		this.buildPresets();
+		this.topicHost = body.createDiv({ cls: 'gx-topics' });
+		this.refreshTopics();
 
-		const section = (id: string, key: Parameters<typeof t>[0], withMarker: 'look' | 'physics' | 'bloom' | 'space' | null) => {
-			const det = body.createEl('details', { cls: 'gx-section' });
-			if (s.panelSections[id]) det.setAttribute('open', '');
-			const sum = det.createEl('summary');
-			sum.createSpan({ cls: 'gx-caret', text: '▸' });
-			sum.createSpan({ cls: 'gx-sec-title', text: t(key), attr: { title: t(key) } });
-			if (withMarker) {
-				sum.createSpan({ cls: 'gx-sec-head-spacer' });
-				const badge = sum.createSpan({ cls: 'gx-sec-badge' });
-				// span（非 button）：summary 内放 button 会触发「interactive element inside summary」a11y 告警
-				const restore = sum.createSpan({ cls: 'gx-sec-restore', text: t('sec.restore') });
-				restore.addEventListener('click', (e) => {
-					e.preventDefault();
-					e.stopPropagation();
-					cb.onRestoreSection(withMarker);
-				});
-				this.secBadges[id] = { badge, restore };
-			}
-			det.addEventListener('toggle', () => cb.onSectionToggle(id, det.open));
-			return det.createDiv({ cls: 'gx-section-body' });
-		};
+		const fmtOff = (v: number) => (v < 0.025 ? t('value.off') : v.toFixed(2));
+		const pct = (v: number) => (v < 0.005 ? t('value.off') : `${Math.round(v * 100)}%`);
 
-		// —— 过滤（#11）——
-		// 「什么笔记进图」的控件在这里；标签探索有自己的独立分区。
-		this.buildFilterSection(body, cb);
-		this.buildTagsSection(body, cb);
+		// —— centre and rotation ——
+		const centre = this.group(body, 'centre', 'panel.sec.centre', { open: true });
+		this.buildCentre(centre, cb);
 
-		// 外观与配色
-		const lookSec = section(SEC.look, 'panel.sec.look', 'look');
+		// —— notes and links ——
+		const lookSec = this.group(body, SEC.look, 'panel.sec.nodes', { marker: 'look' });
+		this.segment(lookSec, t('look.node'), NODE_STYLES.map((v) => ({ value: v, label: t(`look.node.${v}`) })), () => s.look.nodeStyle, (v) => {
+			s.look.nodeStyle = v;
+			this.tracked(cb.onLook);
+		});
 		this.sliders.push(
 			new Slider(lookSec, { label: t('slider.look.nodeSize'), min: 0.3, max: 2.5, step: 0.05, defaultValue: d.look.nodeSize, get: () => s.look.nodeSize, set: (v) => (s.look.nodeSize = v), fmt: (v) => `${v.toFixed(2)}×`, onInput: () => this.tracked(cb.onLook) }),
-			new Slider(lookSec, { label: t('slider.look.linkOpacity'), min: 0, max: 0.6, step: 0.01, defaultValue: d.look.linkOpacity, get: () => s.look.linkOpacity, set: (v) => (s.look.linkOpacity = v), onInput: () => this.tracked(cb.onLook) }),
-			new Slider(lookSec, { label: t('slider.look.linkCurve'), min: 0, max: 1, step: 0.05, defaultValue: d.look.linkCurve, get: () => s.look.linkCurve, set: (v) => (s.look.linkCurve = v), fmt: (v) => (v < 0.025 ? t('value.off') : v.toFixed(2)), onInput: () => this.tracked(cb.onLook) }),
-			new Slider(lookSec, { label: t('slider.look.twinkle'), min: 0, max: 2, step: 0.1, defaultValue: d.look.twinkle, get: () => s.look.twinkle, set: (v) => (s.look.twinkle = v), fmt: (v) => (v < 0.05 ? t('value.off') : `${v.toFixed(1)}`), onInput: () => this.tracked(cb.onLook) }),
+			new Slider(lookSec, { label: t('slider.look.linkOpacity'), min: 0, max: 0.6, step: 0.01, defaultValue: d.look.linkOpacity, get: () => s.look.linkOpacity, set: (v) => (s.look.linkOpacity = v), fmt: pct, onInput: () => this.tracked(cb.onLook) }),
+			new Slider(lookSec, { label: t('slider.look.linkFocus'), min: 0, max: 1, step: 0.05, defaultValue: d.look.linkFocus, get: () => s.look.linkFocus, set: (v) => (s.look.linkFocus = v), fmt: pct, onInput: () => this.tracked(cb.onLook) }),
+			new Slider(lookSec, { label: t('slider.look.linkCurve'), min: 0, max: 1, step: 0.05, defaultValue: d.look.linkCurve, get: () => s.look.linkCurve, set: (v) => (s.look.linkCurve = v), fmt: pct, onInput: () => this.tracked(cb.onLook) }),
+			new Slider(lookSec, { label: t('slider.look.depth'), min: 0, max: 1, step: 0.05, defaultValue: d.look.depth, get: () => s.look.depth, set: (v) => (s.look.depth = v), fmt: pct, onInput: () => this.tracked(cb.onLook) }),
 		);
-		const sizeRow = lookSec.createDiv({ cls: 'galaxy-panel-row' });
-		this.sizeByBtn = sizeRow.createEl('button', { text: this.sizeByLabel() });
-		this.sizeByBtn.addEventListener('click', () => {
-			const order: typeof s.look.sizeBy[] = ['degree', 'fileSize', 'uniform'];
-			s.look.sizeBy = order[(order.indexOf(s.look.sizeBy) + 1) % order.length] ?? 'degree';
-			this.sizeByBtn?.setText(this.sizeByLabel());
+		this.select(lookSec, null, (['degree', 'fileSize', 'uniform'] as const).map((v) => ({ value: v, label: t(`sizeBy.${v}`) })), () => s.look.sizeBy, (v) => {
+			s.look.sizeBy = v;
 			this.tracked(cb.onSizeBy);
 		});
-		const labelsRow = lookSec.createDiv({ cls: 'galaxy-panel-row' });
-		this.adaptiveLabelsBtn = labelsRow.createEl('button', { text: this.adaptiveLabelsLabel() });
-		this.adaptiveLabelsBtn.toggleClass('is-on', s.adaptiveLabels);
-		this.adaptiveLabelsBtn.addEventListener('click', () => {
-			s.adaptiveLabels = !s.adaptiveLabels;
-			this.adaptiveLabelsBtn?.setText(this.adaptiveLabelsLabel());
-			this.adaptiveLabelsBtn?.toggleClass('is-on', s.adaptiveLabels);
-			this.tracked(() => cb.onAdaptiveLabels(s.adaptiveLabels));
+
+		// —— names ——
+		const nameSec = this.group(body, 'labels', 'panel.sec.labels');
+		this.segment(nameSec, null, LABEL_MODES.map((v) => ({ value: v, label: t(`labels.${v}`) })), () => s.labelMode, (v) => {
+			s.labelMode = v;
+			cb.onLabelMode(v);
 		});
-		const themeSel = lookSec.createEl('select', { cls: 'gx-theme-select' });
+		this.sliders.push(new Slider(nameSec, { label: t('set.labelScale'), min: LABEL_SCALE.min, max: LABEL_SCALE.max, step: LABEL_SCALE.step, defaultValue: d.labelScale, get: () => s.labelScale, set: (v) => (s.labelScale = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: () => cb.onLabelMode(s.labelMode) }));
+
+		// —— arrangement: three everyday sliders, the forces behind "fine tuning" ——
+		const phySec = this.group(body, SEC.physics, 'panel.sec.layout', { marker: 'physics' });
+		const phys = (host: HTMLElement, label: string, key: keyof GalaxySettings['physics'], min: number, max: number, step: number, fmt: (v: number) => string) =>
+			this.sliders.push(new Slider(host, { label, min, max, step, defaultValue: d.physics[key], get: () => s.physics[key], set: (v) => (s.physics[key] = v), fmt, onInput: () => this.tracked(cb.onPhysics) }));
+		const whole = (v: number) => String(Math.round(v));
+		phys(phySec, t('slider.phys.cluster'), 'cluster', 0, 1, 0.05, pct);
+		phys(phySec, t('slider.phys.linkDistance'), 'linkDistance', 20, 200, 5, whole);
+		phys(phySec, t('slider.phys.repel'), 'repel', 20, 400, 5, whole);
+		const fine = this.group(phySec, 'physicsFine', 'panel.fine', { nested: true });
+		phys(fine, t('slider.phys.linkStrength'), 'linkStrength', 0.1, 2, 0.1, (v) => `${v.toFixed(1)}×`);
+		phys(fine, t('slider.phys.centerPull'), 'centerPull', 0, 0.2, 0.005, (v) => v.toFixed(3));
+		phys(fine, t('slider.phys.coreGravity'), 'coreGravity', -0.1, 0.3, 0.005, (v) => v.toFixed(3));
+		phys(fine, t('slider.phys.flatten'), 'flatten', 0, 0.8, 0.02, fmtOff);
+		phys(fine, t('slider.phys.spiral'), 'spiral', 0, 0.1, 0.005, (v) => (v < 0.001 ? t('value.off') : v.toFixed(3)));
+		phys(fine, t('slider.phys.cortex'), 'cortex', 0, 1, 0.05, pct);
+
+		// —— colours and theme ——
+		const colorSec = this.group(body, 'colors', 'panel.sec.colors');
+		this.buildThemeBar(colorSec, cb);
+		const themeSel = colorSec.createEl('select', { cls: 'gx-theme-select' });
 		this.themeSel = themeSel;
 		const customOpt = themeSel.createEl('option', { text: t('look.theme.placeholder'), value: '' });
 		customOpt.disabled = true;
@@ -271,7 +266,7 @@ export class ControlPanel {
 				this.refreshMarkers();
 			}
 		});
-		const colorRow = lookSec.createDiv({ cls: 'galaxy-panel-row' });
+		const colorRow = colorSec.createDiv({ cls: 'galaxy-panel-row' });
 		colorRow.createEl('button', { text: t('look.import') }).addEventListener('click', () => {
 			cb.onImportColors();
 			customOpt.selected = true;
@@ -281,122 +276,32 @@ export class ControlPanel {
 			customOpt.selected = true;
 		});
 
-		// 深空背景（v0.4）：星点天幕开关 + 三个形态层滑杆（0=关），可自由叠加组合
-		const spaceSec = section(SEC.space, 'panel.sec.space', 'space');
-		const spaceLightNote = spaceSec.createDiv({ cls: 'gx-light-note', text: t('theme.lightEffectNote') });
-		this.lightNotes.push(spaceLightNote);
-		const fmtOff = (v: number) => (v < 0.025 ? t('value.off') : v.toFixed(2));
-		this.sliders.push(
-			new Slider(spaceSec, { label: t('slider.space.nebula'), min: 0, max: 1, step: 0.05, defaultValue: d.space.nebula, get: () => s.space.nebula, set: (v) => (s.space.nebula = v), fmt: fmtOff, onInput: () => this.tracked(cb.onSpace) }),
-			new Slider(spaceSec, { label: t('slider.space.fieldStars'), min: 0, max: 1, step: 0.05, defaultValue: d.space.fieldStars, get: () => s.space.fieldStars, set: (v) => (s.space.fieldStars = v), fmt: fmtOff, onInput: () => this.tracked(cb.onSpace) }),
-			new Slider(spaceSec, { label: t('slider.space.clusterClouds'), min: 0, max: 1, step: 0.05, defaultValue: d.space.clusterClouds, get: () => s.space.clusterClouds, set: (v) => (s.space.clusterClouds = v), fmt: fmtOff, onInput: () => this.tracked(cb.onSpace) }),
-		);
-		const starRow = spaceSec.createDiv({ cls: 'galaxy-panel-row' });
-		this.starfieldBtn = starRow.createEl('button', { text: this.starfieldLabel() });
-		this.starfieldBtn.addEventListener('click', () => {
-			s.showStarfield = !s.showStarfield;
-			this.starfieldBtn?.setText(this.starfieldLabel());
-			this.tracked(() => cb.onStarfield(s.showStarfield));
-		});
+		// —— what is in the graph ——
+		this.buildFilterSection(body, cb);
+		this.buildTagsSection(body, cb);
 
-		// 辉光
-		const bloomSec = section(SEC.bloom, 'panel.sec.bloom', 'bloom');
-		const bloomLightNote = bloomSec.createDiv({ cls: 'gx-light-note', text: t('theme.lightEffectNote') });
-		this.lightNotes.push(bloomLightNote);
+		// —— background and glow ——
+		const spaceSec = this.group(body, SEC.space, 'panel.sec.backdrop', { marker: 'space' });
+		this.lightNotes.push(spaceSec.createDiv({ cls: 'gx-light-note', text: t('theme.lightEffectNote') }));
+		this.toggle(spaceSec, t('sw.starfield'), () => s.showStarfield, (on) => {
+			s.showStarfield = on;
+			this.tracked(() => cb.onStarfield(on));
+		});
 		this.sliders.push(
-			new Slider(bloomSec, { label: t('slider.bloom.strength'), min: 0, max: 2.5, step: 0.05, defaultValue: d.bloom.strength, get: () => s.bloom.strength, set: (v) => (s.bloom.strength = v), onInput: () => this.tracked(cb.onBloom) }),
+			new Slider(spaceSec, { label: t('slider.look.twinkle'), min: 0, max: 2, step: 0.1, defaultValue: d.look.twinkle, get: () => s.look.twinkle, set: (v) => (s.look.twinkle = v), fmt: (v) => (v < 0.05 ? t('value.off') : `${v.toFixed(1)}`), onInput: () => this.tracked(cb.onLook) }),
+			new Slider(spaceSec, { label: t('slider.space.nebula'), min: 0, max: 1, step: 0.05, defaultValue: d.space.nebula, get: () => s.space.nebula, set: (v) => (s.space.nebula = v), fmt: pct, onInput: () => this.tracked(cb.onSpace) }),
+			new Slider(spaceSec, { label: t('slider.space.fieldStars'), min: 0, max: 1, step: 0.05, defaultValue: d.space.fieldStars, get: () => s.space.fieldStars, set: (v) => (s.space.fieldStars = v), fmt: pct, onInput: () => this.tracked(cb.onSpace) }),
+			new Slider(spaceSec, { label: t('slider.space.clusterClouds'), min: 0, max: 1, step: 0.05, defaultValue: d.space.clusterClouds, get: () => s.space.clusterClouds, set: (v) => (s.space.clusterClouds = v), fmt: pct, onInput: () => this.tracked(cb.onSpace) }),
+		);
+		const bloomSec = this.group(spaceSec, SEC.bloom, 'panel.sec.bloom', { marker: 'bloom', nested: true });
+		this.sliders.push(
+			new Slider(bloomSec, { label: t('slider.bloom.strength'), min: 0, max: 2.5, step: 0.05, defaultValue: d.bloom.strength, get: () => s.bloom.strength, set: (v) => (s.bloom.strength = v), fmt: fmtOff, onInput: () => this.tracked(cb.onBloom) }),
 			new Slider(bloomSec, { label: t('slider.bloom.radius'), min: 0, max: 1.2, step: 0.05, defaultValue: d.bloom.radius, get: () => s.bloom.radius, set: (v) => (s.bloom.radius = v), onInput: () => this.tracked(cb.onBloom) }),
 			new Slider(bloomSec, { label: t('slider.bloom.threshold'), min: 0, max: 1, step: 0.05, defaultValue: d.bloom.threshold, get: () => s.bloom.threshold, set: (v) => (s.bloom.threshold = v), onInput: () => this.tracked(cb.onBloom) }),
 		);
 
-		// 力学（放在辉光之后：低频、更进阶）
-		const phySec = section(SEC.physics, 'panel.sec.physics', 'physics');
-		this.sliders.push(
-			new Slider(phySec, { label: t('slider.phys.repel'), min: 20, max: 400, step: 5, defaultValue: d.physics.repel, get: () => s.physics.repel, set: (v) => (s.physics.repel = v), fmt: (v) => String(Math.round(v)), onInput: () => this.tracked(cb.onPhysics) }),
-			new Slider(phySec, { label: t('slider.phys.linkDistance'), min: 20, max: 200, step: 5, defaultValue: d.physics.linkDistance, get: () => s.physics.linkDistance, set: (v) => (s.physics.linkDistance = v), fmt: (v) => String(Math.round(v)), onInput: () => this.tracked(cb.onPhysics) }),
-			new Slider(phySec, { label: t('slider.phys.linkStrength'), min: 0.1, max: 2, step: 0.1, defaultValue: d.physics.linkStrength, get: () => s.physics.linkStrength, set: (v) => (s.physics.linkStrength = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: () => this.tracked(cb.onPhysics) }),
-			new Slider(phySec, { label: t('slider.phys.centerPull'), min: 0, max: 0.2, step: 0.005, defaultValue: d.physics.centerPull, get: () => s.physics.centerPull, set: (v) => (s.physics.centerPull = v), fmt: (v) => v.toFixed(3), onInput: () => this.tracked(cb.onPhysics) }),
-			new Slider(phySec, { label: t('slider.phys.flatten'), min: 0, max: 0.8, step: 0.02, defaultValue: d.physics.flatten, get: () => s.physics.flatten, set: (v) => (s.physics.flatten = v), onInput: () => this.tracked(cb.onPhysics) }),
-			new Slider(phySec, { label: t('slider.phys.coreGravity'), min: -0.1, max: 0.3, step: 0.005, defaultValue: d.physics.coreGravity, get: () => s.physics.coreGravity, set: (v) => (s.physics.coreGravity = v), fmt: (v) => v.toFixed(3), onInput: () => this.tracked(cb.onPhysics) }),
-			new Slider(phySec, { label: t('slider.phys.spiral'), min: 0, max: 0.1, step: 0.005, defaultValue: d.physics.spiral, get: () => s.physics.spiral, set: (v) => (s.physics.spiral = v), fmt: (v) => v.toFixed(3), onInput: () => this.tracked(cb.onPhysics) }),
-			new Slider(phySec, { label: t('slider.phys.cortex'), min: 0, max: 1, step: 0.05, defaultValue: d.physics.cortex, get: () => s.physics.cortex, set: (v) => (s.physics.cortex = v), fmt: (v) => (v <= 0 ? t('value.off') : v.toFixed(2)), onInput: () => this.tracked(cb.onPhysics) }),
-		);
-
-		// —— 导航与动效区（可折叠；默认展开，记忆开合状态）——
-		const navSec = body.createEl('details', { cls: 'gx-section gx-zone-section' });
-		if (s.panelSections['nav'] !== false) navSec.setAttribute('open', '');
-		const navSum = navSec.createEl('summary');
-		navSum.createSpan({ cls: 'gx-caret', text: '▸' });
-		navSum.createSpan({ cls: 'gx-sec-title', text: t('zone.move'), attr: { title: t('zone.move') } });
-		navSec.addEventListener('toggle', () => cb.onSectionToggle('nav', navSec.open));
-		const navBody = navSec.createDiv({ cls: 'gx-section-body' });
-		// 自动环绕
-		const ao = navBody.createDiv({ cls: 'gx-nav-block' });
-		const aoh = ao.createDiv({ cls: 'gx-nav-head' });
-		aoh.createSpan({ text: t('nav.autoOrbit') });
-		this.cruiseBtn = aoh.createEl('button', { cls: 'gx-mini-toggle', text: s.cruise ? '●' : '○' });
-		this.cruiseBtn.toggleClass('is-on', s.cruise);
-		this.cruiseBtn.addEventListener('click', () => {
-			s.cruise = !s.cruise;
-			this.cruiseBtn?.setText(s.cruise ? '●' : '○');
-			this.cruiseBtn?.toggleClass('is-on', s.cruise);
-			cb.onCruise(s.cruise);
-		});
-		ao.createDiv({ cls: 'gx-nav-sub', text: t('nav.autoOrbitSub') });
-		const modeRow = ao.createDiv({ cls: 'gx-orbit-mode-row' });
-		modeRow.createSpan({ cls: 'gx-orbit-mode-label', text: t('cruise.mode') });
-		const modeSel = modeRow.createEl('select', { cls: 'gx-theme-select gx-orbit-mode-sel', attr: { 'aria-label': t('cruise.mode') } });
-		for (const m of CRUISE_MODES) modeSel.createEl('option', { value: m, text: t(`cruise.mode.${m}`) });
-		modeSel.value = s.cruiseMode;
-		modeSel.addEventListener('change', () => {
-			s.cruiseMode = modeSel.value as CruiseMode;
-			cb.onCruiseMode(s.cruiseMode);
-		});
-		this.cruiseModeSel = modeSel;
-		const pivotRow = ao.createDiv({ cls: 'gx-orbit-mode-row' });
-		pivotRow.createSpan({ cls: 'gx-orbit-mode-label', text: t('cruise.pivot') });
-		const pivotSel = pivotRow.createEl('select', { cls: 'gx-theme-select gx-orbit-mode-sel', attr: { 'aria-label': t('cruise.pivot') } });
-		for (const p of CRUISE_PIVOTS) pivotSel.createEl('option', { value: p, text: t(`cruise.pivot.${p}`) });
-		pivotSel.value = s.cruisePivot;
-		this.cruisePivotSel = pivotSel;
-
-		const pivotNodeRow = ao.createDiv({ cls: 'gx-orbit-pivot-row' });
-		const pivotInput = pivotNodeRow.createEl('input', {
-			type: 'text',
-			cls: 'gx-orbit-pivot-input',
-			placeholder: t('cruise.pivotNode.placeholder'),
-			attr: { 'aria-label': t('cruise.pivotNode') },
-		});
-		pivotInput.value = s.cruisePivotNode;
-		const applyPivotNode = () => {
-			s.cruisePivotNode = pivotInput.value.trim();
-			cb.onCruisePivotNode(s.cruisePivotNode);
-		};
-		pivotInput.addEventListener('change', applyPivotNode);
-		pivotInput.addEventListener('keydown', (e) => {
-			if (e.key === 'Enter') applyPivotNode();
-		});
-		const useSelBtn = pivotNodeRow.createEl('button', { cls: 'gx-orbit-pivot-btn', text: t('cruise.pivotNode.useSelected') });
-		useSelBtn.addEventListener('click', () => {
-			const sel = cb.getSelectedPath();
-			if (!sel) return;
-			pivotInput.value = sel;
-			applyPivotNode();
-		});
-		this.cruisePivotNodeRow = pivotNodeRow;
-		this.cruisePivotInput = pivotInput;
-		const syncPivotVisibility = () => {
-			pivotNodeRow.toggleClass('is-hidden', s.cruisePivot !== 'node');
-		};
-		syncPivotVisibility();
-		pivotSel.addEventListener('change', () => {
-			s.cruisePivot = pivotSel.value as CruisePivot;
-			syncPivotVisibility();
-			cb.onCruisePivot(s.cruisePivot);
-		});
-		this.sliders.push(new Slider(ao, { label: t('slider.cruise.speed'), min: 0.1, max: 4, step: 0.1, defaultValue: d.cruiseSpeed, get: () => s.cruiseSpeed, set: (v) => (s.cruiseSpeed = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: cb.onCruiseSpeed }));
-
-		// 漫游：一键氛围自动巡游（移动档隐藏——飞掠较重）
+		// —— trips ——
+		const navBody = this.group(body, 'trips', 'panel.sec.trips');
 		if (!Platform.isMobile) {
 			const tb = navBody.createDiv({ cls: 'gx-nav-block' });
 			const tbh = tb.createDiv({ cls: 'gx-nav-head' });
@@ -406,32 +311,15 @@ export class ControlPanel {
 			tb.createDiv({ cls: 'gx-nav-sub', text: t('nav.wanderSub') });
 			this.sliders.push(new Slider(tb, { label: t('slider.tour.speed'), min: 0.2, max: 3, step: 0.1, defaultValue: d.tour.speed, get: () => s.tour.speed, set: (v) => (s.tour.speed = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: cb.onTourSpeed }));
 		}
-		// 连接两篇：寻路工具（选起点/终点 → 飞最短链接路径）
 		const ct = navBody.createDiv({ cls: 'gx-nav-block' });
 		const cth = ct.createDiv({ cls: 'gx-nav-head' });
 		cth.createSpan({ text: t('nav.connect') });
 		cth.createEl('button', { cls: 'gx-play', text: t('nav.connectGo') }).addEventListener('click', () => cb.onConnectTwo());
 		ct.createDiv({ cls: 'gx-nav-sub', text: t('nav.connectSub') });
+		navBody.createEl('button', { cls: 'gx-textlink', text: t('nav.replay') }).addEventListener('click', cb.onReveal);
 
-		const replay = navBody.createEl('button', { cls: 'gx-textlink', text: t('nav.replay') });
-		replay.addEventListener('click', cb.onReveal);
-
-		// —— 底栏 ——
-		const footer = body.createDiv({ cls: 'gx-footer' });
-		const fRow = footer.createDiv({ cls: 'galaxy-panel-row' });
-		fRow.createEl('button', { cls: 'gx-textlike', text: t('adv.resetAll') }).addEventListener('click', () => {
-			cb.onReset();
-			this.refreshAll();
-		});
-		fRow.createEl('button', { text: t('preset.save') }).addEventListener('click', () => cb.onSavePreset());
-
-		const advSec = footer.createEl('details', { cls: 'gx-section' });
-		if (s.panelSections['advanced']) advSec.setAttribute('open', '');
-		const advSum = advSec.createEl('summary');
-		advSum.createSpan({ cls: 'gx-caret', text: '▸' });
-		advSum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.advanced'), attr: { title: t('panel.sec.advanced') } });
-		advSec.addEventListener('toggle', () => cb.onSectionToggle('advanced', advSec.open));
-		const advBody = advSec.createDiv({ cls: 'gx-section-body' });
+		// —— advanced ——
+		const advBody = this.group(body, 'advanced', 'panel.sec.advanced');
 		// Auto + the four desktop tiers; mobile simulation stays in the settings tab (fewer, calmer buttons)
 		const qRow = advBody.createDiv({ cls: 'gx-seg gx-seg-quality' });
 		const qOpts: { v: GalaxySettings['qualityOverride']; k: Parameters<typeof t>[0] }[] = [
@@ -449,7 +337,6 @@ export class ControlPanel {
 		}
 		this.qualityStatusEl = advBody.createDiv({ cls: 'gx-quality-status' });
 		advBody.createDiv({ cls: 'gx-sub', text: t('quality.autoSub') });
-		// 未解析/孤儿开关已移至「过滤」分区；标签探索在独立 Tags 分区。
 		this.advStatsEl = advBody.createDiv({ cls: 'gx-adv-stats', text: '…' });
 		const storageBox = advBody.createDiv({ cls: 'gx-storage-row' });
 		this.cacheInfoEl = storageBox.createSpan({ cls: 'gx-storage-info' });
@@ -474,15 +361,209 @@ export class ControlPanel {
 			for (const sc of ['S1', 'S2', 'S3'] as const) devRow.createEl('button', { text: sc }).addEventListener('click', () => cb.runScenario(sc));
 		}
 
+
+		// —— foot ——
+		const fRow = body.createDiv({ cls: 'gx-footer' }).createDiv({ cls: 'galaxy-panel-row' });
+		fRow.createEl('button', { text: t('preset.save') }).addEventListener('click', () => cb.onSavePreset());
+		fRow.createEl('button', { cls: 'gx-textlike', text: t('adv.resetAll') }).addEventListener('click', () => {
+			cb.onReset();
+			this.refreshAll();
+		});
+
 		this.buildThemeState();
 		this.refreshMarkers();
+	}
+
+	// ---------- building blocks ----------
+
+	/** One foldable group; at most a few are open, the state is remembered. */
+	private group(
+		host: HTMLElement,
+		id: string,
+		key: Parameters<typeof t>[0],
+		opts: { marker?: 'look' | 'physics' | 'bloom' | 'space'; open?: boolean; nested?: boolean } = {},
+	): HTMLElement {
+		const det = host.createEl('details', { cls: opts.nested ? 'gx-section gx-group is-nested' : 'gx-section gx-group' });
+		if (this.settings.panelSections[id] ?? opts.open) det.setAttribute('open', '');
+		const sum = det.createEl('summary');
+		sum.createSpan({ cls: 'gx-sec-title', text: t(key), attr: { title: t(key) } });
+		sum.createSpan({ cls: 'gx-sec-head-spacer' });
+		if (opts.marker) {
+			const marker = opts.marker;
+			const badge = sum.createSpan({ cls: 'gx-sec-badge' });
+			// span（非 button）：summary 内放 button 会触发「interactive element inside summary」a11y 告警
+			const restore = sum.createSpan({ cls: 'gx-sec-restore', text: t('sec.restore') });
+			restore.addEventListener('click', (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				this.cb.onRestoreSection(marker);
+			});
+			this.secBadges[id] = { badge, restore };
+		}
+		sum.createSpan({ cls: 'gx-caret', text: '▸' });
+		det.addEventListener('toggle', () => this.cb.onSectionToggle(id, det.open));
+		return det.createDiv({ cls: 'gx-section-body' });
+	}
+
+	/** Name on the left, switch on the right. */
+	private toggle(host: HTMLElement, label: string, get: () => boolean, set: (on: boolean) => void): void {
+		const row = host.createDiv({ cls: 'gx-row', attr: { role: 'switch', tabindex: '0', 'aria-label': label } });
+		row.createSpan({ cls: 'gx-row-label', text: label });
+		row.createSpan({ cls: 'gx-switch' });
+		const refresh = () => {
+			row.toggleClass('is-on', get());
+			row.setAttribute('aria-checked', String(get()));
+		};
+		const flip = () => {
+			set(!get());
+			refresh();
+		};
+		row.addEventListener('click', flip);
+		row.addEventListener('keydown', (e) => {
+			if (e.key !== 'Enter' && e.key !== ' ') return;
+			e.preventDefault();
+			flip();
+		});
+		refresh();
+		this.refreshers.push(refresh);
+	}
+
+	/** A few choices side by side. */
+	private segment<V extends string | number>(host: HTMLElement, label: string | null, options: { value: V; label: string }[], get: () => V, set: (v: V) => void): void {
+		if (label) host.createDiv({ cls: 'gx-field-label', text: label });
+		const seg = host.createDiv({ cls: 'gx-seg gx-seg-field', attr: { role: 'group', ...(label ? { 'aria-label': label } : {}) } });
+		const buttons = options.map((o) => {
+			const b = seg.createEl('button', { text: o.label });
+			b.addEventListener('click', () => {
+				set(o.value);
+				refresh();
+			});
+			return { b, value: o.value };
+		});
+		const refresh = () => {
+			for (const { b, value } of buttons) {
+				b.toggleClass('is-on', value === get());
+				b.setAttribute('aria-pressed', String(value === get()));
+			}
+		};
+		refresh();
+		this.refreshers.push(refresh);
+	}
+
+	private select<V extends string>(host: HTMLElement, label: string | null, options: { value: V; label: string }[], get: () => V, set: (v: V) => void): HTMLSelectElement {
+		const row = host.createDiv({ cls: 'gx-orbit-mode-row' });
+		if (label) row.createSpan({ cls: 'gx-orbit-mode-label', text: label });
+		const sel = row.createEl('select', { cls: 'gx-theme-select gx-orbit-mode-sel', attr: label ? { 'aria-label': label } : {} });
+		for (const o of options) sel.createEl('option', { value: o.value, text: o.label });
+		sel.addEventListener('change', () => set(sel.value as V));
+		const refresh = () => (sel.value = get());
+		refresh();
+		this.refreshers.push(refresh);
+		return sel;
+	}
+
+	/** Which note stands in the middle, and how the view turns around it. */
+	private buildCentre(host: HTMLElement, cb: ControlPanelCallbacks): void {
+		const s = this.settings;
+		const d = DEFAULT_SETTINGS;
+		this.select(host, t('cruise.pivot'), CRUISE_PIVOTS.map((v) => ({ value: v, label: t(`cruise.pivot.${v}`) })), () => s.cruisePivot, (v) => {
+			s.cruisePivot = v;
+			syncPivot();
+			cb.onCruisePivot(v);
+		});
+		const pinBox = host.createDiv({ cls: 'gx-orbit-pivot-row' });
+		const input = pinBox.createEl('input', {
+			type: 'text',
+			cls: 'gx-orbit-pivot-input',
+			placeholder: t('cruise.pivotNode.placeholder'),
+			attr: { 'aria-label': t('cruise.pivotNode') },
+		});
+		const apply = () => {
+			s.cruisePivotNode = input.value.trim();
+			cb.onCruisePivotNode(s.cruisePivotNode);
+		};
+		input.addEventListener('change', apply);
+		input.addEventListener('keydown', (e) => {
+			e.stopPropagation(); // typing a note name must not fly the camera
+			if (e.key === 'Enter') apply();
+		});
+		pinBox.createEl('button', { cls: 'gx-orbit-pivot-btn', text: t('cruise.pivotNode.useSelected') }).addEventListener('click', () => {
+			const sel = cb.getSelectedPath();
+			if (!sel) return;
+			input.value = sel;
+			apply();
+		});
+		const haloBox = host.createDiv();
+		this.toggle(haloBox, t('centre.halo'), () => s.pinHalo, (on) => {
+			s.pinHalo = on;
+			cb.onPinHalo();
+		});
+		const syncPivot = () => {
+			const pinned = s.cruisePivot === 'node';
+			pinBox.toggleClass('is-hidden', !pinned);
+			haloBox.toggleClass('is-hidden', !pinned);
+			if (input.ownerDocument.activeElement !== input) input.value = s.cruisePivotNode;
+		};
+		syncPivot();
+		this.refreshers.push(syncPivot);
+
+		const orbit = host.createDiv();
+		this.toggle(host, t('centre.rotate'), () => s.cruise, (on) => {
+			s.cruise = on;
+			syncOrbit();
+			cb.onCruise(on);
+		});
+		host.appendChild(orbit);
+		const syncOrbit = () => orbit.toggleClass('is-hidden', !s.cruise);
+		syncOrbit();
+		this.refreshers.push(syncOrbit);
+		this.sliders.push(
+			new Slider(orbit, {
+				label: t('centre.resume'), min: RESUME_DELAY.min, max: RESUME_DELAY.never, step: RESUME_DELAY.step, defaultValue: d.resumeDelayS,
+				get: () => s.resumeDelayS, set: (v) => (s.resumeDelayS = v),
+				fmt: (v) => (v >= RESUME_DELAY.never ? t('centre.resume.never') : t('centre.resume.value', { n: Math.round(v) })),
+				onInput: cb.onCruiseSpeed,
+			}),
+		);
+		orbit.createDiv({ cls: 'gx-nav-sub', text: t('centre.resume.desc') });
+		this.sliders.push(new Slider(orbit, { label: t('slider.cruise.speed'), min: 0.1, max: 4, step: 0.1, defaultValue: d.cruiseSpeed, get: () => s.cruiseSpeed, set: (v) => (s.cruiseSpeed = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: cb.onCruiseSpeed }));
+		this.select(orbit, t('cruise.mode'), CRUISE_MODES.map((v) => ({ value: v, label: t(`cruise.mode.${v}`) })), () => s.cruiseMode, (v) => {
+			s.cruiseMode = v;
+			cb.onCruiseMode(v);
+		});
+		this.segment(orbit, t('centre.fps'), CRUISE_FPS.map((v) => ({ value: v, label: v === 0 ? t('centre.fps.display') : String(v) })), () => s.cruiseFps, (v) => {
+			s.cruiseFps = v;
+			cb.onCruiseSpeed();
+		});
+	}
+
+	/** Topic legend: the colours of the graph with their names. A click shows only that topic, a second one everything. */
+	refreshTopics(): void {
+		const host = this.topicHost;
+		if (!host) return;
+		host.empty();
+		const topics = this.cb.getTopics();
+		host.toggleClass('is-hidden', topics.length === 0);
+		if (!topics.some((x) => x.color === this.topicFocus)) this.topicFocus = null;
+		for (const topic of topics) {
+			const chip = host.createEl('button', { cls: 'gx-topic', attr: { title: `${topic.label} · ${topic.count}` } });
+			chip.style.setProperty('--gx-folder-color', topic.color);
+			chip.createSpan({ cls: 'gx-folder-dot' });
+			chip.createSpan({ cls: 'gx-topic-name', text: topic.label });
+			chip.toggleClass('is-on', this.topicFocus === topic.color);
+			chip.toggleClass('is-off', this.topicFocus !== null && this.topicFocus !== topic.color);
+			chip.addEventListener('click', () => {
+				this.topicFocus = this.topicFocus === topic.color ? null : topic.color;
+				this.cb.onTopicFocus(this.topicFocus);
+				this.refreshTopics();
+			});
+		}
 	}
 
 	// ---------- Tema seçici ----------
 
 	private buildThemeBar(body: HTMLElement, cb: ControlPanelCallbacks): void {
 		const wrap = body.createDiv({ cls: 'gx-theme-bar' });
-		wrap.createDiv({ cls: 'gx-zone-h gx-zone-h-tight', text: t('theme.title') });
 		const seg = wrap.createDiv({ cls: 'gx-seg gx-seg-theme', attr: { role: 'group', 'aria-label': t('theme.title') } });
 		this.themeModeBtns = {};
 		const shortKey: Record<ThemeMode, Parameters<typeof t>[0]> = {
@@ -576,7 +657,15 @@ export class ControlPanel {
 		if (!host) return;
 		host.empty();
 		const grid = host.createDiv({ cls: 'gx-cards' });
-		for (const p of STYLE_PRESETS) this.makePresetCard(grid, p, false, 0);
+		// three looks up front (the active one always among them), the rest one click away
+		const featured = [...FEATURED_PRESETS];
+		if (STYLE_PRESETS.some((p) => p.id === this.settings.activePreset) && !featured.includes(this.settings.activePreset)) featured[2] = this.settings.activePreset;
+		for (const id of featured) {
+			const p = STYLE_PRESETS.find((x) => x.id === id);
+			if (p) this.makePresetCard(grid, p, false, 0);
+		}
+		const more = this.group(host, 'presets', 'preset.more', { nested: true }).createDiv({ cls: 'gx-cards' });
+		for (const p of STYLE_PRESETS) if (!featured.includes(p.id)) this.makePresetCard(more, p, false, 0);
 		const custom = this.settings.customPresets;
 		if (custom.length > 0) {
 			host.createDiv({ cls: 'gx-preset-label', text: t('preset.mine') });
@@ -598,7 +687,7 @@ export class ControlPanel {
 		}
 		const nameSpan = nameRow.createSpan({ cls: 'gx-pcard-name', text: presetName(p), attr: { title: presetName(p) } });
 		// 内置预设的副标题=气质描述（有效区分信息）；自定义预设无副标题（避免每张都印同一句废话）
-		if (!isMine) card.createDiv({ cls: 'gx-pcard-s', text: t(`preset.sub.${p.id}` as Parameters<typeof t>[0]) });
+		if (!isMine) card.setAttribute('title', t(`preset.sub.${p.id}` as Parameters<typeof t>[0]));
 		if (isMine) {
 			// 四个管理操作（改名/上移/下移/删除）收进一个 ⋯ 菜单：右上角只留一个点，不挤不遮名字
 			const ops = card.createDiv({ cls: 'gx-mine-ops' });
@@ -688,10 +777,9 @@ export class ControlPanel {
 	 */
 	private buildFilterSection(body: HTMLElement, cb: ControlPanelCallbacks): void {
 		const s = this.settings;
-		const det = body.createEl('details', { cls: 'gx-section gx-zone-section' });
-		if (s.panelSections['filter'] !== false) det.setAttribute('open', ''); // 新分区默认展开（过滤是主功能）
+		const det = body.createEl('details', { cls: 'gx-section gx-group' });
+		if (s.panelSections['filter']) det.setAttribute('open', '');
 		const sum = det.createEl('summary');
-		sum.createSpan({ cls: 'gx-caret', text: '▸' });
 		sum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.filter'), attr: { title: t('panel.sec.filter') } });
 		sum.createSpan({ cls: 'gx-sec-head-spacer' });
 		// 「全选」只在有点灭的文件夹时出现——没什么可还原时它是零信息量的
@@ -703,6 +791,7 @@ export class ControlPanel {
 			cb.onHiddenFolders([]);
 			this.refreshFolders();
 		});
+		sum.createSpan({ cls: 'gx-caret', text: '▸' });
 		det.addEventListener('toggle', () => cb.onSectionToggle('filter', det.open));
 		const fBody = det.createDiv({ cls: 'gx-section-body' });
 
@@ -764,29 +853,25 @@ export class ControlPanel {
 			input.focus();
 		});
 
-		const row = fBody.createDiv({ cls: 'galaxy-panel-row' });
-		this.unresolvedBtn = row.createEl('button', { text: this.unresolvedLabel() });
-		this.unresolvedBtn.addEventListener('click', () => {
-			s.showUnresolved = !s.showUnresolved;
-			this.unresolvedBtn?.setText(this.unresolvedLabel());
-			cb.onShowUnresolved(s.showUnresolved);
+		this.toggle(fBody, t('sw.orphans'), () => s.showOrphans, (on) => {
+			s.showOrphans = on;
+			cb.onShowOrphans(on);
 		});
-		this.orphanBtn = row.createEl('button', { text: this.orphanLabel() });
-		this.orphanBtn.addEventListener('click', () => {
-			s.showOrphans = !s.showOrphans;
-			this.orphanBtn?.setText(this.orphanLabel());
-			cb.onShowOrphans(s.showOrphans);
+		this.toggle(fBody, t('sw.unresolved'), () => s.showUnresolved, (on) => {
+			s.showUnresolved = on;
+			cb.onShowUnresolved(on);
 		});
 	}
 
 	/** 标签数据总闸 + Lens/颜色/有界 hubs；三个视觉开关默认都不改变图谱。 */
 	private buildTagsSection(body: HTMLElement, cb: ControlPanelCallbacks): void {
 		const s = this.settings;
-		const det = body.createEl('details', { cls: 'gx-section gx-zone-section' });
+		const det = body.createEl('details', { cls: 'gx-section gx-group' });
 		if (s.panelSections['tags'] === true || (s.panelSections['tags'] === undefined && s.showTags)) det.setAttribute('open', '');
 		const sum = det.createEl('summary');
-		sum.createSpan({ cls: 'gx-caret', text: '▸' });
 		sum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.tags'), attr: { title: t('panel.sec.tags') } });
+		sum.createSpan({ cls: 'gx-sec-head-spacer' });
+		sum.createSpan({ cls: 'gx-caret', text: '▸' });
 		det.addEventListener('toggle', () => cb.onSectionToggle('tags', det.open));
 		const tagBody = det.createDiv({ cls: 'gx-section-body' });
 		const row = tagBody.createDiv({ cls: 'galaxy-panel-row' });
@@ -911,9 +996,9 @@ export class ControlPanel {
 		if (!p) return false;
 		const s = this.settings;
 		if (group === 'bloom') return this.near(s.bloom.strength, p.bloom.strength) && this.near(s.bloom.radius, p.bloom.radius) && this.near(s.bloom.threshold, p.bloom.threshold);
-		if (group === 'physics') return (['repel', 'linkDistance', 'linkStrength', 'centerPull', 'flatten', 'coreGravity', 'spiral', 'cortex'] as const).every((k) => this.near(s.physics[k], p.physics[k]));
+		if (group === 'physics') return (['repel', 'linkDistance', 'linkStrength', 'centerPull', 'flatten', 'coreGravity', 'spiral', 'cortex', 'cluster'] as const).every((k) => this.near(s.physics[k], p.physics[k]));
 		if (group === 'space') return (['nebula', 'fieldStars', 'clusterClouds'] as const).every((k) => this.near(s.space[k], p.space[k])) && s.showStarfield === p.starfield;
-		return this.near(s.look.nodeSize, p.look.nodeSize) && this.near(s.look.linkOpacity, p.look.linkOpacity) && this.near(s.look.linkCurve, p.look.linkCurve) && this.near(s.look.twinkle, p.look.twinkle) && s.look.sizeBy === p.look.sizeBy && s.colorTheme === p.theme;
+		return this.near(s.look.nodeSize, p.look.nodeSize) && this.near(s.look.linkOpacity, p.look.linkOpacity) && this.near(s.look.linkCurve, p.look.linkCurve) && this.near(s.look.twinkle, p.look.twinkle) && s.look.nodeStyle === p.look.nodeStyle && this.near(s.look.linkFocus, p.look.linkFocus) && this.near(s.look.depth, p.look.depth) && s.look.sizeBy === p.look.sizeBy;
 	}
 
 	private refreshMarkers(): void {
@@ -963,22 +1048,6 @@ export class ControlPanel {
 
 	// ---------- 标签 ----------
 
-	private sizeByLabel(): string {
-		const m = this.settings.look.sizeBy;
-		return m === 'degree' ? t('sizeBy.degree') : m === 'fileSize' ? t('sizeBy.fileSize') : t('sizeBy.uniform');
-	}
-	private starfieldLabel(): string {
-		return this.settings.showStarfield ? t('look.starfield.on') : t('look.starfield.off');
-	}
-	private adaptiveLabelsLabel(): string {
-		return this.settings.adaptiveLabels ? t('look.adaptiveLabels.on') : t('look.adaptiveLabels.off');
-	}
-	private unresolvedLabel(): string {
-		return this.settings.showUnresolved ? t('adv.unresolved.on') : t('adv.unresolved.off');
-	}
-	private orphanLabel(): string {
-		return this.settings.showOrphans ? t('adv.orphan.on') : t('adv.orphan.off');
-	}
 	private tagLabel(): string {
 		return this.settings.showTags ? t('adv.tag.on') : t('adv.tag.off');
 	}
@@ -991,27 +1060,15 @@ export class ControlPanel {
 
 	refreshAll(): void {
 		for (const sl of this.sliders) sl.refresh();
-		this.cruiseBtn?.setText(this.settings.cruise ? '●' : '○');
-		this.cruiseBtn?.toggleClass('is-on', this.settings.cruise);
-		if (this.cruiseModeSel) this.cruiseModeSel.value = this.settings.cruiseMode;
-		if (this.cruisePivotSel) this.cruisePivotSel.value = this.settings.cruisePivot;
-		if (this.cruisePivotNodeRow) this.cruisePivotNodeRow.toggleClass('is-hidden', this.settings.cruisePivot !== 'node');
-		if (this.cruisePivotInput && this.cruisePivotInput.ownerDocument.activeElement !== this.cruisePivotInput) {
-			this.cruisePivotInput.value = this.settings.cruisePivotNode;
-		}
+		for (const refresh of this.refreshers) refresh();
+		this.refreshTopics();
 		this.buildThemeState();
 		this.refreshStorage();
-		this.unresolvedBtn?.setText(this.unresolvedLabel());
-		this.orphanBtn?.setText(this.orphanLabel());
 		this.tagBtn?.setText(this.tagLabel());
 		this.refreshTags();
-		this.sizeByBtn?.setText(this.sizeByLabel());
-		this.adaptiveLabelsBtn?.setText(this.adaptiveLabelsLabel());
-		this.adaptiveLabelsBtn?.toggleClass('is-on', this.settings.adaptiveLabels);
 		if (this.themeSel) {
 			this.themeSel.value = COLOR_THEMES.some((th) => th.id === this.settings.colorTheme) ? this.settings.colorTheme : '';
 		}
-		this.starfieldBtn?.setText(this.starfieldLabel());
 		this.buildPresets();
 		this.refreshMarkers();
 	}
@@ -1096,6 +1153,7 @@ export class ControlPanel {
 	dispose(): void {
 		this.root.remove();
 		this.sliders = [];
+		this.refreshers = [];
 		this.secBadges = {};
 	}
 }

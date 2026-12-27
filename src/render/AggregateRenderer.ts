@@ -4,6 +4,7 @@ import {
 	BufferGeometry,
 	Color,
 	DynamicDrawUsage,
+	Fog,
 	Group,
 	HalfFloatType,
 	LineBasicMaterial,
@@ -26,7 +27,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { GraphData } from '../types';
-import type { SpaceSettings } from '../settings';
+import type { NodeStyle, SpaceSettings } from '../settings';
+import { PinHalo } from './PinHalo';
 import { BLOOM_DEFAULTS, NODE_BASE_RADIUS, NODE_MAX_RADIUS, STARFIELD_ROTATION_RAD_PER_S } from '../constants';
 import {
 	NODE_FRAGMENT_SHADER,
@@ -48,10 +50,17 @@ import { DEEP_SPACE } from './presets';
 import { maxPositionRadius, revealScale } from './reveal';
 
 const FOCUS_FADE_S = 0.28;
+const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
 /** Energy-preserving bloom mip weights (sum 3.0 like three's default): softer, wider falloff. */
 const BLOOM_FACTORS = [0.946, 0.804, 0.587, 0.397, 0.266];
 /** Node sprite growth when the soft halo is on (disk keeps its apparent size). */
 const HALO_SPRITE_SCALE = 1.4;
+/** Room for the segmented outer ring of main notes. */
+const RING_SPRITE_SCALE = 1.75;
+const NODE_STYLE_ID: Record<NodeStyle, number> = { orb: 0, core: 1, dot: 2 };
+/** Link weight at full simplicity: inside a cluster, between clusters (a main link stays 1). */
+const QUIET_INSIDE = 0.13;
+const QUIET_ACROSS = 0.016;
 const HUB_GLOW = 0.6;
 const HOVER_LINK_OPACITY = 0.5;
 const HOVER_FALLBACK_COLOR = new Color('#9aa4b2');
@@ -116,6 +125,17 @@ export class AggregateRenderer {
 	private starfieldEnabled = true;
 	twinkleFreq = 0.5;
 	private motes: Points | null = null;
+	// —— 1.5: node style, calm links, depth, main notes, pinned centre ——
+	private nodeStyle: NodeStyle = 'orb';
+	private linkFocus = 0;
+	private depth = 0;
+	private fog = new Fog(0x000000, 1, 2);
+	private depthUniforms = { near: { value: 1 }, far: { value: 2 }, amount: { value: 0 } };
+	private timeUniform = { value: 0 };
+	private mainAttr: Float32Array = new Float32Array(0);
+	private pin = -1;
+	private pinHalo: PinHalo | null = null;
+	private pinHaloOn = true;
 	// —— 曲线连线（v0.4）——
 	private linkCurvature = 0;
 	private tierLinkSegs = 8;
@@ -272,6 +292,8 @@ export class AggregateRenderer {
 		this.nodeTargetPositions = new Float32Array(n * 3);
 		this.fitWeights = new Float32Array(n);
 		const ghost = new Float32Array(n);
+		this.mainAttr = new Float32Array(n);
+		for (const h of data.clusters?.hubs ?? []) this.mainAttr[h] = 1;
 		this.sizes = new Float32Array(n);
 		this.dimCurrent = new Float32Array(n).fill(1);
 		this.dimTarget = new Float32Array(n).fill(1);
@@ -280,7 +302,7 @@ export class AggregateRenderer {
 			if (!node) continue;
 			ghost[i] = node.unresolved ? 1 : 0;
 			this.fitWeights[i] = node.degree;
-			this.sizes[i] = this.computeSize(node);
+			this.sizes[i] = this.computeSize(node, i);
 		}
 		this.fitPositions();
 		this.nodeTargetPositions.set(this.renderPositions);
@@ -291,6 +313,7 @@ export class AggregateRenderer {
 		);
 		this.nodeGeometry.setAttribute('color', new BufferAttribute(new Float32Array(n * 3), 3));
 		this.nodeGeometry.setAttribute('aSize', new BufferAttribute(this.sizes, 1));
+		this.nodeGeometry.setAttribute('aMain', new BufferAttribute(this.mainAttr, 1));
 		this.nodeGeometry.setAttribute('aGhost', new BufferAttribute(ghost, 1));
 		this.nodeGeometry.setAttribute('aDim', new BufferAttribute(this.dimCurrent, 1));
 		this.nodeMaterial = new ShaderMaterial({
@@ -310,6 +333,11 @@ export class AggregateRenderer {
 				uDiskR: { value: this.tier.nodeHalo ? 0.5 / HALO_SPRITE_SCALE : 0.5 },
 				uHalo: { value: 0 },
 				uHubGlow: { value: 0 },
+				uNodeStyle: { value: 0 },
+				uTime: this.timeUniform,
+				uDepth: this.depthUniforms.amount,
+				uDepthNear: this.depthUniforms.near,
+				uDepthFar: this.depthUniforms.far,
 				uRevealActive: this.revealActiveUniform,
 				uRevealProgress: this.revealProgressUniform,
 				uRevealMaxRadius: this.revealMaxRadiusUniform,
@@ -334,6 +362,10 @@ export class AggregateRenderer {
 	/** Same nodes and links, new sizes or tags: update the existing buffers. */
 	refreshAttributes(data: GraphData): void {
 		this.data = data;
+		this.mainAttr.fill(0);
+		for (const h of data.clusters?.hubs ?? []) this.mainAttr[h] = 1;
+		const main = this.nodeGeometry?.getAttribute('aMain') as BufferAttribute | undefined;
+		if (main) main.needsUpdate = true;
 		this.setSizeMode(this.sizeMode);
 		this.recolor();
 	}
@@ -383,8 +415,10 @@ export class AggregateRenderer {
 		if (!u) return;
 		const pr = this.renderer.getPixelRatio();
 		const halo = this.tier.nodeHalo && !this.tokens.lightMode;
-		u['uSpriteScale']!.value = halo ? HALO_SPRITE_SCALE : 1;
-		u['uDiskR']!.value = halo ? 0.5 / HALO_SPRITE_SCALE : 0.5;
+		const room = this.nodeStyle === 'core' ? RING_SPRITE_SCALE : halo && this.nodeStyle === 'orb' ? HALO_SPRITE_SCALE : 1;
+		u['uSpriteScale']!.value = room;
+		u['uDiskR']!.value = 0.5 / room;
+		u['uNodeStyle']!.value = NODE_STYLE_ID[this.nodeStyle];
 		u['uHalo']!.value = halo ? 0.16 : 0;
 		u['uHubGlow']!.value = halo && this.bloomPass.enabled ? HUB_GLOW : 0;
 		u['uMaxPoint']!.value = 110 * pr;
@@ -403,7 +437,7 @@ export class AggregateRenderer {
 		this.linkK = segsFor(this.linkCurvature, this.tierLinkSegs);
 		this.linkGeometry = new BufferGeometry();
 		this.linkGeometry.setAttribute('position', new BufferAttribute(new Float32Array(m * this.linkK * 2 * 3), 3));
-		this.linkGeometry.setAttribute('color', new BufferAttribute(new Float32Array(m * this.linkK * 2 * 3), 3));
+		this.linkGeometry.setAttribute('color', new BufferAttribute(new Float32Array(m * this.linkK * 2 * 4), 4)); // rgb + per-vertex strength
 		this.linkMaterial = new LineBasicMaterial({
 			vertexColors: true,
 			transparent: true,
@@ -497,7 +531,14 @@ export class AggregateRenderer {
 
 	private sizeMode: 'degree' | 'fileSize' | 'uniform' = 'degree';
 
-	private computeSize(node: import('../types').GraphNode): number {
+	private computeSize(node: import('../types').GraphNode, i: number): number {
+		const size = this.baseSize(node);
+		if (!this.data.clusters || this.sizeMode === 'uniform') return size;
+		// main notes stand out, side notes step back
+		return this.mainAttr[i] ? Math.max(size, NODE_BASE_RADIUS * 4) * 1.15 : Math.min(size, NODE_BASE_RADIUS * 2.6) * 0.92;
+	}
+
+	private baseSize(node: import('../types').GraphNode): number {
 		switch (this.sizeMode) {
 			case 'fileSize':
 				// 中位笔记 ~2KB；立方根压缩长尾，巨型文档不吞画面
@@ -514,7 +555,7 @@ export class AggregateRenderer {
 		if (!this.nodeGeometry) return;
 		for (let i = 0; i < this.data.nodes.length; i++) {
 			const node = this.data.nodes[i];
-			if (node) this.sizes[i] = this.computeSize(node);
+			if (node) this.sizes[i] = this.computeSize(node, i);
 		}
 		(this.nodeGeometry.getAttribute('aSize') as BufferAttribute).needsUpdate = true;
 	}
@@ -536,6 +577,7 @@ export class AggregateRenderer {
 		this.revealActiveUniform.value = 1;
 		this.revealProgressUniform.value = 0;
 		this.revealMaxRadiusUniform.value = maxR;
+		this.syncPinHalo();
 		this.activateRevealLinkLayer(target);
 		this.activateRevealSelectionLayer(target);
 		if (this.ghostMaterial) this.ghostMaterial.opacity = 0;
@@ -556,7 +598,7 @@ export class AggregateRenderer {
 		this.updateGhostPositions(); // ≤500 条建议边；保留虚线世界尺度，避免 shader 压缩 dash pattern
 		if (p >= 1) {
 			this.resetRevealState();
-			this.updatePositions();
+			this.updatePositions(); // also brings the centre ring back
 			this.refreshClusterClouds();
 		}
 	}
@@ -691,6 +733,8 @@ export class AggregateRenderer {
 		const vertsPerLink = this.linkK * 2;
 		const midline = this.midlineFade;
 		const positions = this.positions;
+		const focus = this.linkFocus;
+		const parent = this.data.clusters?.parent;
 		for (let li = 0; li < this.data.links.length; li++) {
 			const l = this.data.links[li];
 			if (!l) continue;
@@ -720,11 +764,29 @@ export class AggregateRenderer {
 				g *= MIDLINE_LINK_DIM;
 				b *= MIDLINE_LINK_DIM;
 			}
-			let o = li * vertsPerLink * 3;
+			const w = this.linkWeight(l.source, l.target);
+			let o = li * vertsPerLink * 4;
+			const calm = focus > 0 && !ink;
+			const so3 = l.source * 3;
+			const to3 = l.target * 3;
 			for (let v = 0; v < vertsPerLink; v++) {
+				let strength = w;
+				if (calm) {
+					// each end keeps its own note's colour; a main link shines at the main note and thins out toward the side note
+					const k = ((v >> 1) + (v & 1)) / this.linkK;
+					const dimMid = midline ? r / Math.max(tmpA.r, 1e-4) : 1;
+					r = lerp(nodeCol[so3] ?? 0.5, nodeCol[to3] ?? 0.5, k) * 0.8 * Math.min(dimMid, 1);
+					g = lerp(nodeCol[so3 + 1] ?? 0.5, nodeCol[to3 + 1] ?? 0.5, k) * 0.8 * Math.min(dimMid, 1);
+					b = lerp(nodeCol[so3 + 2] ?? 0.5, nodeCol[to3 + 2] ?? 0.5, k) * 0.8 * Math.min(dimMid, 1);
+					if (parent) {
+						const away = parent[l.source] === l.target ? 1 - k : k;
+						if (parent[l.source] === l.target || parent[l.target] === l.source) strength *= 1 - 0.62 * focus * away;
+					}
+				}
 				linkCol[o++] = r;
 				linkCol[o++] = g;
 				linkCol[o++] = b;
+				linkCol[o++] = strength;
 			}
 		}
 		linkColAttr.needsUpdate = true;
@@ -736,6 +798,81 @@ export class AggregateRenderer {
 		});
 	}
 
+	/** 1 = full strength. Calm links keep the skeleton (main note to side note) and hush the rest. */
+	private linkWeight(a: number, b: number): number {
+		const plan = this.data.clusters;
+		if (this.linkFocus <= 0) return 1;
+		if (!plan) return lerp(1, 0.4, this.linkFocus);
+		if (plan.parent[a] === b || plan.parent[b] === a) return 1;
+		return Math.pow(plan.cluster[a] === plan.cluster[b] ? QUIET_INSIDE : QUIET_ACROSS, this.linkFocus);
+	}
+
+	setNodeStyle(style: NodeStyle): void {
+		this.nodeStyle = style;
+		this.syncNodeLook();
+	}
+
+	setLinkFocus(v: number): void {
+		if (v === this.linkFocus) return;
+		this.linkFocus = v;
+		this.syncLinkOpacity();
+		this.recolor();
+	}
+
+	/** The far side of the graph fades: 0 = off, 1 = strong. */
+	setDepth(v: number): void {
+		this.depth = v;
+		this.depthUniforms.amount.value = Math.min(v, 1) * 0.92;
+		this.scene.fog = v > 0.01 ? this.fog : null;
+	}
+
+	/** Called per frame: camera distance to the point it looks at and the visible radius of the graph. */
+	setDepthRange(distance: number, radius: number): void {
+		const near = Math.max(distance - radius * 0.75, 1);
+		const far = distance + radius * 1.15;
+		this.depthUniforms.near.value = near;
+		this.depthUniforms.far.value = far;
+		this.fog.near = near;
+		this.fog.far = near + (far - near) / Math.max(this.depthUniforms.amount.value, 0.05);
+	}
+
+	/** 0 = near side, 1 = far side of the graph, for a point at this camera distance. */
+	depthOf(distance: number): number {
+		const near = this.depthUniforms.near.value;
+		return Math.min(Math.max((distance - near) / Math.max(this.depthUniforms.far.value - near, 1), 0), 1);
+	}
+
+	/** Radius of a node on screen in CSS pixels. */
+	screenRadius(i: number, distance: number): number {
+		return Math.min((this.nodeRadius(i) * this.nodeScale * this.pixelScale) / Math.max(distance, 1) / 2 / this.renderer.getPixelRatio(), 55);
+	}
+
+	/** The note held in the middle: display coordinates are measured from it and it wears the instrument ring. */
+	setPin(index: number, halo: boolean): void {
+		this.pinHaloOn = halo;
+		if (index !== this.pin) {
+			this.pin = index;
+			this.updatePositions();
+		}
+		this.syncPinHalo();
+	}
+
+	private syncPinHalo(): void {
+		const on = this.pinHaloOn && this.pin >= 0 && this.pin < this.data.nodes.length;
+		if (on && !this.pinHalo) {
+			this.pinHalo = new PinHalo();
+			this.pinHalo.setPixelScale(this.pixelScale);
+			this.scene.add(this.pinHalo.object);
+		}
+		if (!this.pinHalo) return;
+		this.pinHalo.object.visible = on && !this.reveal;
+		if (!on) return;
+		this.displayPosition(this.pin, this.projVec);
+		this.pinHalo.place(this.projVec, this.nodeRadius(this.pin) * this.nodeScale * 3.4);
+		this.pinHalo.setColor(this.tokens.lightMode ? '#2b5d86' : '#9fdcff');
+		this.pinHalo.setAlpha(this.focusActive && (this.dimTarget[this.pin] ?? 1) < 0.5 ? 0.2 : 0.8);
+	}
+
 	/** 把力学坐标拟合为 CPU 显示坐标；GPU 目标缓冲由 updatePositions 显式同步。 */
 	private fitPositions(): void {
 		fitGraphPositions(
@@ -744,6 +881,7 @@ export class AggregateRenderer {
 			this.data.nodes.length,
 			this.graphRadiusEstimate * GRAPH_FIT_RADIUS_FACTOR,
 			this.fitWeights,
+			this.pin,
 		);
 	}
 
@@ -762,6 +900,7 @@ export class AggregateRenderer {
 		this.updateSelPositions();
 		this.updateHoverPositions();
 		this.updateGhostPositions();
+		this.syncPinHalo();
 	}
 
 	// ---------- 聚焦与选中高亮 ----------
@@ -778,6 +917,7 @@ export class AggregateRenderer {
 		}
 		this.dimAnimating = true;
 		this.syncLinkOpacity();
+		this.syncPinHalo();
 	}
 
 	/** Jump to the focus targets without the fade (selection restored after a rebuild). */
@@ -948,7 +1088,7 @@ export class AggregateRenderer {
 	}
 
 	private effectiveLinkOpacity(): number {
-		const base = Math.min(this.baseLinkOpacity * this.tokens.linkOpacityScale * this.lineBoost, 1);
+		const base = Math.min(this.baseLinkOpacity * (1 + 2.2 * this.linkFocus) * this.tokens.linkOpacityScale * this.lineBoost, 1);
 		return this.focusActive ? base * 0.25 : base;
 	}
 
@@ -967,6 +1107,7 @@ export class AggregateRenderer {
 	applyTokens(tokens: VisualTokens, bloomStrengthFromSettings: number): void {
 		this.tokens = tokens;
 		this.scene.background = new Color(tokens.background);
+		this.fog.color.set(tokens.background);
 		this.starfield.visible = tokens.starfield && this.starfieldEnabled;
 		this.syncSpace(); // 晨昼强制关背景形态层
 		this.renderer.toneMapping = tokens.lightMode ? NoToneMapping : ACESFilmicToneMapping;
@@ -1067,6 +1208,7 @@ export class AggregateRenderer {
 		const geo = new BufferGeometry();
 		geo.setAttribute('position', new BufferAttribute(pos, 3));
 		const mat = new PointsMaterial({
+			fog: false,
 			color: new Color('#d8d4cb'),
 			size: fieldStarSize(R) * 0.8,
 			sizeAttenuation: true,
@@ -1090,6 +1232,10 @@ export class AggregateRenderer {
 			if (this.nebula?.visible) this.nebula.update(deltaS);
 			if (this.fieldStars) this.fieldStars.rotation.y -= STARFIELD_ROTATION_RAD_PER_S * 0.6 * deltaS; // 反向慢转 = 视差
 			if (this.motes?.visible) this.motes.rotation.y -= STARFIELD_ROTATION_RAD_PER_S * 2 * deltaS;
+		}
+		if (!this.reducedMotion) {
+			this.timeUniform.value = (this.timeUniform.value + animationDeltaS) % 10_000;
+			if (this.pinHalo?.object.visible) this.pinHalo.advance(animationDeltaS);
 		}
 		if (this.dimAnimating) this.stepDim(deltaS);
 		if (this.reveal) this.stepReveal(animationDeltaS);
@@ -1203,6 +1349,7 @@ export class AggregateRenderer {
 		this.nodeScale = v;
 		const u = this.nodeMaterial?.uniforms['uSizeMul'];
 		if (u) u.value = v;
+		this.syncPinHalo();
 	}
 
 	/** 星空背景开关（用户选项）；深空模式下由它最终决定星空可见性 */
@@ -1243,6 +1390,7 @@ export class AggregateRenderer {
 		this.pixelScale = physH / (2 * Math.tan(((this.camera.fov / 2) * Math.PI) / 180));
 		const u = this.nodeMaterial?.uniforms['uPixelScale'];
 		if (u) u.value = this.pixelScale;
+		this.pinHalo?.setPixelScale(this.pixelScale);
 		this.clouds?.setPixelScale(this.pixelScale, 300 * this.renderer.getPixelRatio());
 		this.nebula?.setPixelScale(this.pixelScale, 1600 * this.renderer.getPixelRatio());
 		this.syncNodeLook();
@@ -1403,6 +1551,11 @@ export class AggregateRenderer {
 			this.clouds = null;
 		}
 		this.disposeMotes();
+		if (this.pinHalo) {
+			this.scene.remove(this.pinHalo.object);
+			this.pinHalo.dispose();
+			this.pinHalo = null;
+		}
 		this.bloomPass.dispose();
 		this.outputPass.dispose();
 		this.renderPass.dispose();

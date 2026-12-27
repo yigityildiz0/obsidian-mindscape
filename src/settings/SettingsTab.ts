@@ -6,12 +6,12 @@ import type MindscapePlugin from '../main';
 import { VIEW_TYPE_MINDSCAPE } from '../constants';
 import { GalaxyView } from '../view/GalaxyView';
 import type { GalaxySettings } from '../settings';
-import { CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, LABEL_SCALE, THEME_MODES, formatBytes, resetSettings } from '../settings';
+import { CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, LABEL_MODES, LABEL_SCALE, RESUME_DELAY, THEME_MODES, formatBytes, resetSettings } from '../settings';
 import { resolveLang, setLang, t, LANGS } from '../i18n';
 import type { LangPref } from '../i18n';
 
 type KeysOf<T> = { [K in keyof GalaxySettings]: GalaxySettings[K] extends T ? K : never }[keyof GalaxySettings];
-type ChoiceKey = 'language' | 'openIn' | 'preset' | 'qualityOverride' | 'motion' | 'controlScheme' | 'themeMode' | 'cruiseMode' | 'cruisePivot';
+type ChoiceKey = 'language' | 'openIn' | 'preset' | 'qualityOverride' | 'motion' | 'controlScheme' | 'themeMode' | 'cruiseMode' | 'cruisePivot' | 'labelMode';
 
 /** The reset button asks for a second click within this time. */
 const CONFIRM_MS = 4000;
@@ -268,6 +268,30 @@ export class GalaxySettingTab extends PluginSettingTab {
 		});
 	}
 
+	/** Quiet time before the view glides back to its centre and turns again. */
+	private resumeRow(): SettingDefinitionRender {
+		return this.row(t('centre.resume'), t('centre.resume.desc'), (row) => {
+			const s = this.plugin.settings;
+			const text = (v: number) => (v >= RESUME_DELAY.never ? t('centre.resume.never') : t('centre.resume.value', { n: v }));
+			const val = row.controlEl.createSpan({ cls: 'ms-setting-val', text: text(s.resumeDelayS) });
+			let refresh = () => {};
+			row.addSlider((sl) => {
+				sl.setLimits(RESUME_DELAY.min, RESUME_DELAY.never, RESUME_DELAY.step)
+					.setValue(s.resumeDelayS)
+					.onChange((v) => {
+						s.resumeDelayS = v;
+						val.setText(text(v));
+						refresh();
+						void this.commit();
+					});
+				refresh = this.addReset(row, () => s.resumeDelayS === DEFAULT_SETTINGS.resumeDelayS, () => {
+					sl.setValue(DEFAULT_SETTINGS.resumeDelayS);
+					val.setText(text(DEFAULT_SETTINGS.resumeDelayS));
+				});
+			});
+		});
+	}
+
 	private cruiseSpeedRow(): SettingDefinitionRender {
 		return this.row(t('slider.cruise.speed'), t('set.cruiseSpeed.desc'), (row) => {
 			const s = this.plugin.settings;
@@ -360,7 +384,7 @@ export class GalaxySettingTab extends PluginSettingTab {
 					? [this.tintRow()]
 					: []),
 				this.toggle('showStarfield', t('set.starfield'), t('set.starfield.desc')),
-				this.toggle('adaptiveLabels', t('set.adaptiveLabels'), t('set.adaptiveLabels.desc')),
+				this.choice('labelMode', t('panel.sec.labels'), t('set.adaptiveLabels.desc'), LABEL_MODES.map((m) => [m, t(`labels.${m}`)] as const)),
 				this.labelSize(),
 			]),
 			group(t('set.heading.motion'), [
@@ -382,7 +406,9 @@ export class GalaxySettingTab extends PluginSettingTab {
 					},
 				),
 				...(this.plugin.settings.cruisePivot === 'node' ? [this.pivotNodeRow()] : []),
+				this.resumeRow(),
 				this.cruiseSpeedRow(),
+				this.toggle('pinHalo', t('centre.halo'), t('cruise.pivotNode')),
 				this.toggle('focusOrbit', t('set.focusOrbit'), t('set.focusOrbit.desc')),
 				this.choice<'motion'>('motion', t('set.motion'), t('set.motion.desc'), [
 					['auto', t('set.motion.auto')],

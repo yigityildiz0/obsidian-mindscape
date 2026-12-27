@@ -1,6 +1,8 @@
 export interface AnimationFrameOwner {
 	requestAnimationFrame(callback: FrameRequestCallback): number;
 	cancelAnimationFrame(id: number): void;
+	setTimeout?(callback: () => void, ms: number): number;
+	clearTimeout?(id: number): void;
 }
 
 export type WindowFrameCallback = (now: number, previousNow: number | null) => void;
@@ -21,6 +23,8 @@ export class WindowFrameLoop {
 	private sleeping = false;
 	/** Frame cap: rAF ticks closer than this to the last delivered frame are skipped. */
 	private minIntervalMs = 0;
+	/** Capped loops wait on a timer first: every requested frame wakes the browser at the display rate, even a skipped one. */
+	private timerId: number | null = null;
 
 	constructor(private onFrame: WindowFrameCallback) {}
 
@@ -52,6 +56,7 @@ export class WindowFrameLoop {
 			this.sleeping = false;
 			this.previousNow = null;
 		}
+		this.dropTimer(); // input should not wait for the cap
 		this.schedule();
 	}
 
@@ -67,7 +72,7 @@ export class WindowFrameLoop {
 
 	private schedule(): void {
 		const owner = this.owner;
-		if (this.disposed || this.sleeping || !owner || this.frameId !== null) return;
+		if (this.disposed || this.sleeping || !owner || this.frameId !== null || this.timerId !== null) return;
 		const generation = ++this.generation;
 		let frameId = 0;
 		frameId = owner.requestAnimationFrame((now) => {
@@ -91,14 +96,35 @@ export class WindowFrameLoop {
 
 			// onFrame 可能同步触发换窗或 dispose；两种情况都不能在旧 owner 上复活。
 			if (!this.disposed && this.owner === owner && this.generation === generation && this.frameId === null) {
-				this.schedule();
+				this.scheduleCapped();
 			}
 		});
 		this.frameId = frameId;
 	}
 
+	/** Sleep through most of the interval, then ask for a frame (the margin covers timer and display jitter). */
+	private scheduleCapped(): void {
+		const owner = this.owner;
+		const wait = this.minIntervalMs - 8;
+		if (!owner?.setTimeout || wait < 4 || this.sleeping) {
+			this.schedule();
+			return;
+		}
+		if (this.timerId !== null) return;
+		this.timerId = owner.setTimeout(() => {
+			this.timerId = null;
+			this.schedule();
+		}, wait);
+	}
+
+	private dropTimer(): void {
+		if (this.timerId !== null) this.owner?.clearTimeout?.(this.timerId);
+		this.timerId = null;
+	}
+
 	private cancelScheduled(): void {
 		this.generation++;
+		this.dropTimer();
 		if (this.owner && this.frameId !== null) this.owner.cancelAnimationFrame(this.frameId);
 		this.frameId = null;
 	}

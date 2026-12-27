@@ -53,6 +53,15 @@ describe('PulseLayer', () => {
 		expect(layer.liveCount).toBe(2); // one halo per event, no ring / comet / flash
 	});
 
+	it.each(['target', 'beam', 'spark', 'orbit'] as const)('%s draws for reading and writing, then ends', (name) => {
+		const { layer, objects } = makeLayer();
+		for (const [i, writes] of [false, true, false].entries()) layer.push({ node: i + 1, lane: 'a', color: '#7fd4ff', linkedToPrev: i === 1, writes, style: style(name) });
+		for (let i = 0; i < 4; i++) layer.update(0.1);
+		expect(objects.some((o) => o.visible)).toBe(true);
+		for (let i = 0; i < 30; i++) layer.update(0.1);
+		expect(layer.alive).toBe(false);
+	});
+
 	it('disposes and removes its scene objects', () => {
 		const { layer, objects } = makeLayer();
 		expect(objects.length).toBe(2);

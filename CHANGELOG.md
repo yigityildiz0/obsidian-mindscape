@@ -2,6 +2,24 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-27
+
+### Added
+- **Hub layout**: the graph now grows out of its center note. Main notes spread around it in every direction at uneven distances, and their side notes gather around them, so the shape is a loose 3D cloud instead of a flat disc or a perfect ball.
+- **Return delay**: after you click, drag or zoom, choose how many seconds the view waits (1-60, or never) before it goes back to the center note and starts turning again.
+- **Center halo**: a thin turning ring marks the note pinned to the center.
+- **Hologram** look, plus three note shapes (core, orb, dot), a *link calm* slider that quiets links between clusters, and depth fading.
+- **Note name modes**: off, main notes only, or by zoom.
+- **Topic legend**: color groups that carry a `label` show up in the panel; click one to focus that topic.
+- **Four new Agent Pulse effects** drawn inside the 3D scene: target lock, energy beam, sparks and orbit. Reads open outwards, writes close inwards.
+
+### Changed
+- The *Minimal* look is redrawn and the side panel is regrouped: look, center and rotation, notes and links, note names, layout, then the rest.
+- A pinned note now sits exactly in the middle, and turning starts without a jump.
+
+### Performance
+- Drawing stops completely while the view waits, turning is capped at 60 frames per second (30 when the window is not focused, adjustable), and nothing is drawn when nothing changes.
+
 ## [1.4.1] - 2026-12-24
 
 ### Added

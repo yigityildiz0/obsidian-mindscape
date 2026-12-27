@@ -3,6 +3,7 @@ import type { SimLink, SimNode, Simulation } from 'd3-force-3d';
 import type { LayoutParams } from '../types';
 import { CHARGE_DISTANCE_MAX, forceCharge, type ChargeForce } from './chargeForce';
 import { cortexRadius, forceCortex, forceRadialCore, forceSpiral } from './galaxyForces';
+import { clusterLinkFactor, forceClusters, type ClusterPlan } from './clusters';
 
 /**
  * 布局 Worker（M3）：d3-force-3d 完全离主线程。
@@ -23,6 +24,7 @@ interface InitMsg {
 	links: ArrayBuffer; // Uint32Array [s0,t0,s1,t1,...]
 	degrees: ArrayBuffer; // Float32Array
 	groups: ArrayBuffer; // Int32Array (cortex lobes; -1 = ungrouped)
+	clusters: ClusterPlan | null;
 	params: LayoutParams;
 	initialAlpha: number;
 	bufA: ArrayBuffer;
@@ -47,26 +49,58 @@ let nodes: WNode[] = [];
 let degrees: Float32Array = new Float32Array(0);
 let groups: Int32Array = new Int32Array(0);
 let freeBuffers: ArrayBuffer[] = [];
+let clusters: ClusterPlan | null = null;
+let pinnedIdx = -1;
 let settled = true;
 let tickCount = 0;
 let needPost = false;
 let scheduled = false;
 
-function linkStrengthFn(mult: number): (link: SimLink<WNode>) => number {
+function linkStrengthFn(mult: number, cluster = 0): (link: SimLink<WNode>) => number {
+	const factor = clusterLinkFactor(cluster, clusters);
 	return (link) => {
 		const s = typeof link.source === 'number' ? link.source : (link.source.index ?? 0);
 		const t = typeof link.target === 'number' ? link.target : (link.target.index ?? 0);
 		const base = 1 / Math.min(degrees[s] ?? 1, degrees[t] ?? 1);
-		return Math.min(base * mult, 1);
+		return Math.min(base * mult, 1) * factor(link);
 	};
+}
+
+function applyPin(index?: number): void {
+	const next = index !== undefined && index >= 0 && index < nodes.length ? index : -1;
+	if (next === pinnedIdx) return;
+	if (pinnedIdx >= 0) {
+		const prev = nodes[pinnedIdx];
+		if (prev) {
+			prev.fx = undefined;
+			prev.fy = undefined;
+			prev.fz = undefined;
+		}
+	}
+	pinnedIdx = next;
+	if (next >= 0) {
+		const n = nodes[next];
+		if (n) {
+			n.x = 0;
+			n.y = 0;
+			n.z = 0;
+			n.vx = 0;
+			n.vy = 0;
+			n.vz = 0;
+			n.fx = 0;
+			n.fy = 0;
+			n.fz = 0;
+		}
+	}
 }
 
 function applyParams(params: LayoutParams): void {
 	if (!sim) return;
+	applyPin(params.pinnedIndex);
 	(sim.force('charge') as ChargeForce | undefined)?.strength(params.charge);
 	const link = sim.force('link') as import('d3-force-3d').LinkForce<WNode> | undefined;
 	link?.distance(params.linkDistance);
-	link?.strength(linkStrengthFn(params.linkStrength));
+	link?.strength(linkStrengthFn(params.linkStrength, params.cluster));
 	(sim.force('x') as import('d3-force-3d').PositionForce<WNode> | undefined)?.strength(params.centerPull);
 	(sim.force('y') as import('d3-force-3d').PositionForce<WNode> | undefined)?.strength(params.centerPull + params.flatten);
 	(sim.force('z') as import('d3-force-3d').PositionForce<WNode> | undefined)?.strength(params.centerPull);
@@ -74,6 +108,7 @@ function applyParams(params: LayoutParams): void {
 	sim.force('core', forceRadialCore(params.coreGravity, degrees));
 	sim.force('spiral', forceSpiral(params.spiral));
 	sim.force('cortex', forceCortex(params.cortex, groups, degrees, cortexRadius(nodes.length)));
+	sim.force('clusters', forceClusters(params.cluster ?? 0, clusters));
 }
 
 function schedule(): void {
@@ -126,6 +161,7 @@ ctx.onmessage = (e: MessageEvent) => {
 			const pos = new Float32Array(msg.positions);
 			degrees = new Float32Array(msg.degrees);
 			groups = new Int32Array(msg.groups);
+			clusters = msg.clusters;
 			const linkIdx = new Uint32Array(msg.links);
 			nodes = [];
 			for (let i = 0; i < msg.count; i++) {
@@ -135,10 +171,12 @@ ctx.onmessage = (e: MessageEvent) => {
 			for (let li = 0; li < linkIdx.length; li += 2) {
 				links.push({ source: linkIdx[li] ?? 0, target: linkIdx[li + 1] ?? 0 });
 			}
+			pinnedIdx = -1;
+			applyPin(msg.params.pinnedIndex);
 			sim = forceSimulation(nodes, 3)
 				.alphaDecay(1 - Math.pow(0.001, 1 / 300))
 				.velocityDecay(msg.params.velocityDecay)
-				.force('link', forceLink<WNode>(links).distance(msg.params.linkDistance).strength(linkStrengthFn(msg.params.linkStrength)))
+				.force('link', forceLink<WNode>(links).distance(msg.params.linkDistance).strength(linkStrengthFn(msg.params.linkStrength, msg.params.cluster)))
 				.force('charge', forceCharge(msg.params.charge, CHARGE_DISTANCE_MAX))
 				.force('x', forceX<WNode>(0).strength(msg.params.centerPull))
 				.force('y', forceY<WNode>(0).strength(msg.params.centerPull + msg.params.flatten))
@@ -146,6 +184,7 @@ ctx.onmessage = (e: MessageEvent) => {
 				.force('core', forceRadialCore(msg.params.coreGravity, degrees))
 				.force('spiral', forceSpiral(msg.params.spiral))
 				.force('cortex', forceCortex(msg.params.cortex, groups, degrees, cortexRadius(msg.count)))
+				.force('clusters', forceClusters(msg.params.cluster ?? 0, clusters))
 				.stop();
 			sim.alpha(msg.initialAlpha);
 			freeBuffers = [msg.bufA, msg.bufB];

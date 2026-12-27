@@ -3,8 +3,9 @@ import { freeArea, isDocked, isTight } from '../overlay/paneLayout';
 import { Notice, Platform, debounce } from 'obsidian';
 import { Color, Quaternion, Spherical, Vector3 } from 'three';
 import type { BenchResult, GraphNode } from '../types';
-import type { GalaxySettings } from '../settings';
-import { DEFAULT_SETTINGS, toLayoutParams } from '../settings';
+import type { GalaxySettings, LookSettings } from '../settings';
+import { DEFAULT_SETTINGS, RESUME_DELAY, toLayoutParams } from '../settings';
+import { buildClusterPlan } from '../layout/clusters';
 import { readGraphColorGroups } from '../settings/graphJsonImport';
 import type { ColorTheme } from '../render/colorThemes';
 import { COLOR_THEMES } from '../render/colorThemes';
@@ -39,7 +40,7 @@ import type { LangPref } from '../i18n';
 import { collectFrames, observeLongTasks, writeBenchResult, sleep } from '../bench/bench';
 import type { QualityTier, TierId } from '../quality/tiers';
 import { QualityGovernor, TIERS, pickAutoTier, probeGpu } from '../quality/tiers';
-import { AMBIENT_CALM_AFTER_MS, demandIntervalMs, frameDemand, type FrameDemandInput } from '../timing/renderDemand';
+import { AMBIENT_CALM_AFTER_MS, CRUISE_CALM_AFTER_MS, cruiseIntervalMs, demandIntervalMs, frameDemand, type FrameDemandInput } from '../timing/renderDemand';
 import { elapsedFrameSeconds, frameDeltaSeconds, progress01, safeFrameSeconds } from '../timing/frameClock';
 import { WindowFrameLoop } from '../timing/windowFrameLoop';
 import { WindowVisibilityBinding } from '../timing/windowVisibility';
@@ -113,6 +114,9 @@ export class GraphController {
 	private lastCamPos = new Vector3(Infinity, 0, 0);
 	private lastCamQuat = new Quaternion();
 	private idleSince: number | null = null;
+	private resumeTimer = 0;
+	/** Radius the camera frames (95 % of the notes); also the span of the depth fade. */
+	private fitRadius = 200;
 	/** Last input / wake-up; ambient-only frames slow down AMBIENT_CALM_AFTER_MS after it. */
 	private lastWakeAt = -Infinity;
 	private readonly demandInput: FrameDemandInput = {
@@ -189,15 +193,19 @@ export class GraphController {
 		const renderer = new AggregateRenderer(container, this.graphRadius, { antialias: !startTier.composer });
 		this.renderer = renderer;
 		this.applyColorFn();
+		this.planClusters();
 		renderer.setData(this.store.data, this.store.positions);
 		renderer.setGhostLinks(this.settings.showGhostEdges ? this.store.ghostLinks : []);
-		this.initLayout(warm ? 0.06 : 1);
+		const fits = warm && this.positionsFitPlan();
+		this.initLayout(fits ? 0.06 : 1);
+		this.syncPin();
 
 		this.director = new CameraDirector(renderer.camera, renderer.renderer.domElement, {
 			onFlyToSelected: () => this.flyToSelected(),
 			onResetView: () => this.recenter(),
 		});
 		this.director.resolvePivot = (out) => this.resolveCruisePivot(out);
+		this.director.onResume = () => this.returnToCentre();
 		// 盘类默认取景仰角（银河重做默认俯视看盘）；Mindscape：按当前激活预设取景
 		const activePreset = [...STYLE_PRESETS, ...this.settings.customPresets].find((p) => p.id === this.settings.activePreset);
 		const activeElev = activePreset?.frameElevDeg ?? STYLE_PRESETS.find((p) => p.id === 'galaxy')?.frameElevDeg;
@@ -233,6 +241,7 @@ export class GraphController {
 			},
 		});
 		this.overlay.setData(this.store.data, this.graphRadius);
+		this.overlay.setMainNotes(this.mainNotes());
 
 		this.tour = new TourDirector({
 			nodeCount: () => this.store.data.nodes.length,
@@ -269,7 +278,7 @@ export class GraphController {
 		// 开场：暖启动走「拉出式」开场镜头；冷启动直接看星系成形（本身就是剧场）
 		const f0 = this.computeFraming();
 		this.director.setDistanceLimits(f0.radius);
-		if (warm) this.playEstablishing();
+		if (fits) this.playEstablishing();
 		else {
 			this.director.setInitialFraming(f0.center, f0.radius);
 			this.coldCamera = renderer.camera.position.clone();
@@ -277,6 +286,7 @@ export class GraphController {
 
 		const loop = (now: number, previousNow: number | null) => {
 			if (this.disposed) return;
+			this.director?.noteWake(performance.now());
 			// 不同 Electron 窗口的 rAF timestamp 不保证同一 timeOrigin。窗口切换首帧取 0，
 			// 动画使用不截短的安全 elapsed 保持真实时长；模拟/渲染仍限制长帧避免跳跃（#14）。
 			const animationDeltaS = elapsedFrameSeconds(now, previousNow);
@@ -301,6 +311,7 @@ export class GraphController {
 				this.stepShot(animationDeltaS);
 				this.flow?.update(deltaS);
 				this.pulses?.update(animationDeltaS); // returns immediately while no pulse is alive
+				if (this.director) this.renderer?.setDepthRange(renderer.camera.position.distanceTo(this.director.target), this.fitRadius);
 				this.renderer?.render(deltaS, animationDeltaS);
 				if (this.restartLayoutAfterReveal && !this.renderer?.revealing) {
 					this.restartLayoutAfterReveal = false;
@@ -515,6 +526,7 @@ export class GraphController {
 		this.colorFn = this.settings.showTags && this.settings.colorByTag ? makeTagColorFn(base) : base;
 		this.renderer?.setColorFn(this.colorFn);
 		this.panel?.refreshFolders(); // 色相可能重发了，图例的点要跟着变
+		this.panel?.refreshTopics();
 	}
 
 	/** 顶层文件夹在图上的真实颜色，喂给面板图例——图例跟图对不上就不是图例而是装饰 */
@@ -561,9 +573,11 @@ export class GraphController {
 		this.selected = -1;
 		this.growGraphRadius();
 		this.applyColorFn(); // 文件夹集合可能变了 → 重发色相 + 刷图例
+		this.planClusters();
 		this.renderer.setData(this.store.data, this.store.positions);
 		this.syncGhostLinks();
 		this.overlay?.setData(this.store.data, this.graphRadius, keep);
+		this.overlay?.setMainNotes(this.mainNotes());
 		if (keep >= 0) {
 			this.selectNode(keep, false);
 			this.renderer.snapFocus(); // the selection never went away: no fade
@@ -574,6 +588,7 @@ export class GraphController {
 		this.syncEmptyState();
 		// 身份保持合并已保住旧坐标，低温重热让新节点滑入而不是全图爆炸
 		this.initLayout(0.3);
+		this.syncPin();
 		this.wasSettled = false;
 	}
 
@@ -608,9 +623,81 @@ export class GraphController {
 		this.emptyEl.createDiv({ cls: 'gx-empty-text', text: t(filtered ? 'empty.filteredText' : 'empty.text') });
 	}
 
+	/** Build current layout parameters, anchoring the pinned orbit node at origin when active. */
+	private currentLayoutParams(): import('../types').LayoutParams {
+		const params = toLayoutParams(this.settings.physics);
+		if (this.settings.cruisePivot === 'node') {
+			const idx = this.resolvePivotNodeIndex();
+			if (idx >= 0) params.pinnedIndex = idx;
+		}
+		return params;
+	}
+
+	/** Main notes and their side notes for the constellation layout; null while it is off. */
+	private planClusters(): void {
+		const data = this.store.data;
+		data.clusters =
+			this.settings.physics.cluster > 0
+				? buildClusterPlan({
+						nodes: data.nodes,
+						links: data.links,
+						groupOf: (i) => (data.nodes[i] ? this.colorFn(data.nodes[i]).getHexString() : ''),
+						centre: this.settings.cruisePivot === 'node' ? this.resolvePivotNodeIndex() : -1,
+					})
+				: null;
+	}
+
+	/** Saved positions may come from another layout: then the graph has to form anew instead of warming up. */
+	private positionsFitPlan(): boolean {
+		const plan = this.store.data.clusters;
+		if (!plan) return true;
+		const pos = this.store.positions;
+		let off = 0;
+		let size = 0;
+		plan.hubs.forEach((h, k) => {
+			const [x, y, z] = [plan.anchors[k * 3]!, plan.anchors[k * 3 + 1]!, plan.anchors[k * 3 + 2]!];
+			off += Math.hypot(pos[h * 3]! - x, pos[h * 3 + 1]! - y, pos[h * 3 + 2]! - z);
+			size += Math.hypot(x, y, z);
+		});
+		return off < size * 0.35;
+	}
+
+	/** Layout setting or centre changed. Rebuilds the plan only when it matters, else just retunes the forces. */
+	private relayout(replan: boolean): void {
+		const had = !!this.store.data.clusters;
+		const wants = this.settings.physics.cluster > 0;
+		if (had !== wants || (wants && replan)) {
+			this.planClusters();
+			this.renderer?.refreshAttributes(this.store.data);
+			this.overlay?.setMainNotes(this.mainNotes());
+			this.initLayout(0.7);
+		} else this.layout.updateParams(this.currentLayoutParams());
+		this.syncPin();
+		this.wasSettled = false;
+		this.requestRender();
+	}
+
+	private mainNotes(): readonly number[] {
+		return Array.from(this.store.data.clusters?.hubs ?? []);
+	}
+
+	private syncPin(): void {
+		const pin = this.settings.cruisePivot === 'node' ? this.resolvePivotNodeIndex() : -1;
+		this.renderer?.setPin(pin, this.settings.pinHalo);
+	}
+
+	/** After the quiet time: glide back to the centre (pinned note, selected note or the whole graph), then turn. */
+	private returnToCentre(): boolean {
+		const director = this.director;
+		if (!director) return false;
+		if (this.settings.cruisePivot === 'selected' && this.selected >= 0) return false; // keep turning around it where the user left it
+		this.recenter();
+		return true;
+	}
+
 	/** Worker 优先，创建失败（罕见环境）回退主线程实现 */
 	private initLayout(initialAlpha: number): void {
-		const params = toLayoutParams(this.settings.physics);
+		const params = this.currentLayoutParams();
 		const useMainThread = (alpha: number) => {
 			this.layout.dispose();
 			this.layout = new MainThreadForceLayout();
@@ -767,6 +854,7 @@ export class GraphController {
 		const layoutActive = stepped || !this.layout.isSettled() || this.restartLayoutAfterReveal;
 		const effects = renderer.animating || this.shot !== null || this.maskEl !== null;
 		const d = this.demandInput;
+		const cruising = this.director?.isCruising ?? false;
 		d.layoutActive = layoutActive;
 		d.cameraMoving = this.cameraMoved();
 		d.directorAnimating = (this.director?.animating ?? false) || (this.tour?.isRunning ?? false);
@@ -776,7 +864,11 @@ export class GraphController {
 		d.reducedMotion = this.reducedMotion;
 		d.bench = this.benchMode || this.benchRunning;
 		const demand = frameDemand(d);
-		const interval = demandIntervalMs(demand, this.tier.ambientFps, now - this.lastWakeAt >= AMBIENT_CALM_AFTER_MS);
+		const quietFor = now - this.lastWakeAt;
+		let interval = demandIntervalMs(demand, this.tier.ambientFps, quietFor >= AMBIENT_CALM_AFTER_MS);
+		if (cruising && !layoutActive && !effects && !d.pulsesAlive && !d.bench && quietFor >= CRUISE_CALM_AFTER_MS) {
+			interval = cruiseIntervalMs(this.settings.cruiseFps, this.contentEl.ownerDocument.hasFocus());
+		}
 		loop.setMinInterval(interval);
 		this.sampleGovernor(now, previousNow, demand !== 'idle' && interval === 0 && !layoutActive && !effects && !this.benchRunning);
 		if (demand !== 'idle') {
@@ -787,6 +879,13 @@ export class GraphController {
 		if (now - this.idleSince < IDLE_AFTER_MS) return;
 		this.idleSince = null;
 		loop.sleep();
+		// the camera only waits for its turn: draw nothing until then
+		const wait = this.director?.waitMs ?? 0;
+		if (wait > 0 && Number.isFinite(wait)) {
+			this.director?.noteSleep(performance.now());
+			window.clearTimeout(this.resumeTimer);
+			this.resumeTimer = window.setTimeout(() => this.requestRender(), wait + 20);
+		}
 		this.showIdleHud();
 	}
 
@@ -800,9 +899,10 @@ export class GraphController {
 		this.renderer?.setLinkOpacity(s.look.linkOpacity);
 		this.renderer?.setLinkCurve(s.look.linkCurve);
 		this.renderer?.setSizeMode(s.look.sizeBy);
+		this.applyLook();
 		this.renderer?.setMidlineFade(s.physics.cortex > 0);
 		this.renderer?.setStarfieldEnabled(s.showStarfield);
-		this.overlay?.setAdaptiveLabels(s.adaptiveLabels);
+		this.overlay?.setLabelMode(s.labelMode);
 		this.overlay?.setLabelScale(s.labelScale);
 		this.applyMotion?.();
 		this.syncFlow();
@@ -810,14 +910,51 @@ export class GraphController {
 		this.renderer?.setSpace(s.space);
 		if (this.renderer) this.renderer.twinkleFreq = s.look.twinkle;
 		if (this.director) {
-			this.director.cruiseEnabled = s.cruise;
-			this.director.cruiseSpeed = s.cruiseSpeed;
-			this.director.cruiseMode = s.cruiseMode;
+			this.applyCruise();
 			if (this.director.controlScheme !== s.controlScheme) {
 				this.director.setControlScheme(s.controlScheme);
 				this.nav?.refresh();
 			}
 		}
+	}
+
+	/** Rotation: speed, axis and how long the view waits before it returns to its centre. */
+	private applyCruise(): void {
+		const { director, settings: s } = this;
+		if (!director) return;
+		director.cruiseEnabled = s.cruise;
+		director.cruiseSpeed = s.cruiseSpeed;
+		director.cruiseMode = s.cruiseMode;
+		director.resumeDelayMs = s.resumeDelayS >= RESUME_DELAY.never ? Infinity : s.resumeDelayS * 1000;
+	}
+
+	/** Colours that carry a name, biggest topic first. */
+	private topics(): { label: string; color: string; count: number }[] {
+		const names = new Map<string, string>();
+		for (const g of this.settings.colorGroups) if (g.label && !names.has(g.color.toLowerCase())) names.set(g.color.toLowerCase(), g.label);
+		if (names.size === 0) return [];
+		const count = new Map<string, number>();
+		for (const n of this.store.data.nodes) {
+			const hex = `#${this.colorFn(n).getHexString()}`;
+			if (names.has(hex)) count.set(hex, (count.get(hex) ?? 0) + 1);
+		}
+		return [...count].sort((a, b) => b[1] - a[1]).map(([color, n]) => ({ label: names.get(color)!, color, count: n }));
+	}
+
+	private focusTopic(color: string | null): void {
+		this.clearSelection();
+		if (color === null) return;
+		const nodes = this.store.data.nodes;
+		const has = nodes.map((n) => `#${this.colorFn(n).getHexString()}` === color);
+		this.renderer?.setFocus((i) => (has[i] ? SELECT_DIM.self : SELECT_DIM.rest));
+		this.overlay?.setFocusFilter((i) => has[i] ?? false);
+	}
+
+	/** Look options of the active settings (or of a previewed preset). */
+	private applyLook(look: LookSettings = this.settings.look): void {
+		this.renderer?.setNodeStyle(look.nodeStyle);
+		this.renderer?.setLinkFocus(look.linkFocus);
+		this.renderer?.setDepth(look.depth);
 	}
 
 	/** Link lights: only for a selected note, only where the tier can afford a halo, never with reduced motion. */
@@ -847,8 +984,7 @@ export class GraphController {
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
 		// Imported per-note colors win: a preset must not repaint them with a palette.
 		if (theme && this.settings.colorTheme !== 'imported') this.applyColorTheme(theme); // 套用并持久化配色
-		this.layout.updateParams(toLayoutParams(this.settings.physics));
-		this.wasSettled = false;
+		this.relayout(false);
 		if (p.frameElevDeg !== undefined) this.director?.setFramingElev(p.frameElevDeg, p.frameSide);
 		this.saveSoon();
 	}
@@ -863,6 +999,7 @@ export class GraphController {
 		r.setLinkCurve(p.look.linkCurve);
 		r.twinkleFreq = p.look.twinkle;
 		r.setSizeMode(p.look.sizeBy);
+		this.applyLook(p.look);
 		r.setStarfieldEnabled(p.starfield);
 		r.setSpace(p.space); // 星云染色沿用已烘焙纹理（悬停不重烘焙，点击提交才换色）
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
@@ -885,6 +1022,7 @@ export class GraphController {
 		r.setLinkCurve(s.look.linkCurve);
 		r.twinkleFreq = s.look.twinkle;
 		r.setSizeMode(s.look.sizeBy);
+		this.applyLook();
 		r.setStarfieldEnabled(s.showStarfield);
 		r.setSpace(s.space);
 		if (r.currentTokens !== this.tokensFor(s.surface)) this.applyPreset();
@@ -961,10 +1099,7 @@ export class GraphController {
 			if (theme && this.settings.colorTheme !== 'imported') this.applyColorTheme(theme);
 		}
 		this.applySettings();
-		if (group === 'physics') {
-			this.layout.updateParams(toLayoutParams(this.settings.physics));
-			this.wasSettled = false;
-		}
+		if (group === 'physics') this.relayout(false);
 		this.saveSoon();
 		this.panel?.refreshAll();
 	}
@@ -987,18 +1122,46 @@ export class GraphController {
 		if (!r || n === 0) return { center: new Vector3(), radius: this.graphRadius };
 		const tmp = new Vector3();
 		const center = new Vector3();
-		for (let i = 0; i < n; i++) center.add(r.nodePosition(i, tmp));
-		center.divideScalar(n);
+		const pin = this.settings.cruisePivot === 'node' ? this.resolvePivotNodeIndex() : -1;
+		if (pin >= 0) r.nodePosition(pin, center);
+		else {
+			for (let i = 0; i < n; i++) center.add(r.nodePosition(i, tmp));
+			center.divideScalar(n);
+		}
 		const dists = new Float64Array(n);
 		for (let i = 0; i < n; i++) dists[i] = r.nodePosition(i, tmp).distanceTo(center);
 		dists.sort(); // 定型数组默认按数值升序
 		const idx = Math.min(n - 1, Math.floor(n * 0.95));
-		return { center, radius: Math.max(dists[idx] ?? this.graphRadius, this.graphRadius * 0.3) };
+		this.fitRadius = Math.max(dists[idx] ?? this.graphRadius, this.graphRadius * 0.3);
+		return { center, radius: this.fitRadius };
 	}
 
 	private pivotTmp = new Vector3();
 	private pivotCentroid = new Vector3();
 	private pivotCentroidAt = 0;
+
+	private resolvePivotNodeIndex(): number {
+		const raw = this.settings.cruisePivotNode.trim();
+		if (!raw) return -1;
+		let idx = this.indexOfPath(raw);
+		if (idx < 0) {
+			const nodes = this.store.data.nodes;
+			const q = raw.toLowerCase();
+			const qMd = q.endsWith('.md') ? q : `${q}.md`;
+			const qBase = q.endsWith('.md') ? q.slice(0, -3) : q;
+			for (let i = 0; i < nodes.length; i++) {
+				const node = nodes[i];
+				if (!node) continue;
+				const idLow = node.id.toLowerCase();
+				const nameLow = node.name.toLowerCase();
+				if (idLow === q || idLow === qMd || nameLow === qBase) {
+					idx = i;
+					break;
+				}
+			}
+		}
+		return idx;
+	}
 
 	/** Resolve the active auto-orbit pivot point into `out` with zero per-frame allocations. */
 	private resolveCruisePivot(out: Vector3): boolean {
@@ -1013,28 +1176,10 @@ export class GraphController {
 				return true;
 			}
 		} else if (mode === 'node') {
-			const raw = this.settings.cruisePivotNode.trim();
-			if (raw) {
-				let idx = this.indexOfPath(raw);
-				if (idx < 0) {
-					const q = raw.toLowerCase();
-					const qMd = q.endsWith('.md') ? q : `${q}.md`;
-					const qBase = q.endsWith('.md') ? q.slice(0, -3) : q;
-					for (let i = 0; i < nodes.length; i++) {
-						const node = nodes[i];
-						if (!node) continue;
-						const idLow = node.id.toLowerCase();
-						const nameLow = node.name.toLowerCase();
-						if (idLow === q || idLow === qMd || nameLow === qBase) {
-							idx = i;
-							break;
-						}
-					}
-				}
-				if (idx >= 0) {
-					r.nodePosition(idx, out);
-					return true;
-				}
+			const idx = this.resolvePivotNodeIndex();
+			if (idx >= 0) {
+				r.nodePosition(idx, out);
+				return true;
 			}
 		}
 		const now = performance.now();
@@ -1382,7 +1527,10 @@ export class GraphController {
 			const rect = dom.getBoundingClientRect();
 			const i = this.renderer?.pickNearest(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, 14) ?? -1;
 			if (i >= 0) this.selectNode(i, true);
-			else this.clearSelection();
+			else {
+				this.director?.pause(); // a click on empty space stops the rotation; it comes back after the quiet time
+				this.clearSelection();
+			}
 		};
 		let hoverPending = false;
 		const onMove = (e: PointerEvent) => {
@@ -1549,7 +1697,7 @@ export class GraphController {
 		const node = this.indexOfPath(ev.path);
 		if (node < 0) return;
 		this.requestRender();
-		this.pulses.push({ node, lane: ev.lane, color: ev.color, linkedToPrev: ev.linkedToPrev, style: readPulseStyle(api) });
+		this.pulses.push({ node, lane: ev.lane, color: ev.color, linkedToPrev: ev.linkedToPrev, writes: ev.op !== undefined && ev.op !== 'read' && ev.op !== 'search', style: readPulseStyle(api) });
 	}
 
 	// ---------- 可见性暂停 ----------
@@ -1594,8 +1742,7 @@ export class GraphController {
 				this.saveSoon();
 			},
 			onPhysics: () => {
-				this.layout.updateParams(toLayoutParams(this.settings.physics));
-				this.wasSettled = false;
+				this.relayout(false);
 				this.saveSoon();
 			},
 			onLook: () => {
@@ -1603,10 +1750,12 @@ export class GraphController {
 				this.renderer?.setLinkOpacity(this.settings.look.linkOpacity);
 				this.renderer?.setLinkCurve(this.settings.look.linkCurve);
 				if (this.renderer) this.renderer.twinkleFreq = this.settings.look.twinkle;
+				this.applyLook();
 				this.saveSoon();
 			},
-			onAdaptiveLabels: (on) => {
-				this.overlay?.setAdaptiveLabels(on);
+			onLabelMode: (mode) => {
+				this.overlay?.setLabelMode(mode);
+				this.overlay?.setLabelScale(this.settings.labelScale);
 				this.saveSoon();
 			},
 			onSpace: () => {
@@ -1631,13 +1780,20 @@ export class GraphController {
 				this.settings.cruisePivot = pivot;
 				this.pivotCentroidAt = 0;
 				this.director?.resetCruiseAnchor();
+				this.relayout(true);
+				this.saveSoon();
+			},
+			onPinHalo: () => {
+				this.syncPin();
 				this.requestRender();
 				this.saveSoon();
 			},
+			getTopics: () => this.topics(),
+			onTopicFocus: (color) => this.focusTopic(color),
 			onCruisePivotNode: (note) => {
 				this.settings.cruisePivotNode = note;
 				this.director?.resetCruiseAnchor();
-				this.requestRender();
+				this.relayout(true);
 				this.saveSoon();
 			},
 			getSelectedPath: () => this.selectedId,
@@ -1719,7 +1875,7 @@ export class GraphController {
 			},
 			onStylePreset: (p) => this.applyStylePreset(p),
 			onCruiseSpeed: () => {
-				if (this.director) this.director.cruiseSpeed = this.settings.cruiseSpeed;
+				this.applyCruise();
 				this.saveSoon();
 			},
 			onQuality: () => {
@@ -1753,15 +1909,17 @@ export class GraphController {
 				this.settings.cruiseMode = DEFAULT_SETTINGS.cruiseMode;
 				this.settings.cruisePivot = DEFAULT_SETTINGS.cruisePivot;
 				this.settings.cruisePivotNode = DEFAULT_SETTINGS.cruisePivotNode;
+				this.settings.resumeDelayS = DEFAULT_SETTINGS.resumeDelayS;
+				this.settings.cruiseFps = DEFAULT_SETTINGS.cruiseFps;
+				this.settings.pinHalo = DEFAULT_SETTINGS.pinHalo;
+				this.settings.labelMode = DEFAULT_SETTINGS.labelMode;
 				this.settings.themeMode = DEFAULT_SETTINGS.themeMode;
 				this.settings.themeTint = DEFAULT_SETTINGS.themeTint;
 				this.tokenCache = null;
 				this.pivotCentroidAt = 0;
 				if (galaxy) this.applyStylePreset(galaxy);
 				if (this.director) {
-					this.director.cruiseEnabled = this.settings.cruise;
-					this.director.cruiseSpeed = this.settings.cruiseSpeed;
-					this.director.cruiseMode = this.settings.cruiseMode;
+					this.applyCruise();
 					this.director.resetCruiseAnchor();
 				}
 			},
@@ -1824,9 +1982,7 @@ export class GraphController {
 
 	/** Push the current physics to the layout and reheat (after a settings import). */
 	refreshLayoutParams(): void {
-		this.layout.updateParams(toLayoutParams(this.settings.physics));
-		this.wasSettled = false;
-		this.requestRender();
+		this.relayout(true);
 	}
 
 	/** 设置页改动耐久偏好后，把它们重新应用到本视图 */
@@ -1978,6 +2134,7 @@ export class GraphController {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		window.clearTimeout(this.resumeTimer);
 		this.tagHubsSoon.cancel();
 		this.filterSoon.cancel();
 		this.store.unload();

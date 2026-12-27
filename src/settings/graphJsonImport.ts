@@ -4,6 +4,8 @@ import { normalizePath } from 'obsidian';
 export interface ColorGroup {
 	query: string; // 已 trim（真实配置带尾随空格）
 	color: string; // #rrggbb
+	/** Topic name for the legend (set by the vault's own colour script; optional). */
+	label?: string;
 }
 
 /**

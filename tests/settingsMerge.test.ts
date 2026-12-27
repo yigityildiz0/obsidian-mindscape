@@ -116,9 +116,10 @@ describe('mergeSettings Tag Lens', () => {
 
 describe('mergeSettings adaptive labels (PR #16)', () => {
 	it('keeps the feature opt-in for existing vaults', () => {
-		expect(mergeSettings({}).adaptiveLabels).toBe(false);
-		expect(mergeSettings({ adaptiveLabels: true }).adaptiveLabels).toBe(true);
-		expect(mergeSettings({ adaptiveLabels: 'yes' }).adaptiveLabels).toBe(false);
+		expect(mergeSettings({}).labelMode).toBe('main');
+		expect(mergeSettings({ adaptiveLabels: true }).labelMode).toBe('zoom'); // switch from before 1.5
+		expect(mergeSettings({ adaptiveLabels: true, labelMode: 'off' }).labelMode).toBe('off');
+		expect(mergeSettings({ labelMode: 'yes' }).labelMode).toBe('main');
 	});
 });
 

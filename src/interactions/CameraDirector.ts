@@ -13,7 +13,7 @@ function easeInOutCubic(t: number): number {
 const WORLD_UP = new Vector3(0, 1, 0);
 const BANK_MAX = 0.6; // 飞掠最大侧倾（弧度，~34°）
 // 取景余量：相机竖直 FOV 恰好容下节点云球半径后，再乘该系数留出四周留白（>1 = 更远的全局视角）
-const FRAMING_MARGIN = 1.5;
+const FRAMING_MARGIN = 1.12;
 /** One zoom step (buttons, +/- keys): distance multiplier. */
 const ZOOM_STEP = 0.8;
 
@@ -101,6 +101,13 @@ export class CameraDirector {
 	private pathRight = new Vector3();
 	private pathUp = new Vector3();
 	private idleMs = 0;
+	/** Seconds of quiet before the camera takes over again (Infinity = never). */
+	resumeDelayMs: number = CRUISE.resumeDelayMs;
+	/** The user moved the view: before turning again it first glides back to its centre. Returns true when it starts a flight. */
+	onResume: (() => boolean) | null = null;
+	private disturbed = false;
+	private cruising = false;
+	private asleepSince: number | null = null;
 	private cruiseAnchor: Spherical | null = null;
 	private cruiseAnchorStorage = new Spherical();
 	private cruiseBasisA = new Vector3();
@@ -176,11 +183,39 @@ export class CameraDirector {
 	}
 
 	private markInput(): void {
-		this.idleMs = 0;
-		this.cruiseAnchor = null;
+		this.pause();
+		this.disturbed = true;
 		this.tween = null; // 任何输入打断飞行（停在当前位置，不跳变）
 		this.path = null; // 任何输入也打断巡游路径
 		this.focusOrbitActive = false;
+	}
+
+	/** A click or another sign of attention: stop turning and start counting the quiet time again. */
+	pause(): void {
+		this.idleMs = 0;
+		this.cruiseAnchor = null;
+		this.asleepSince = null;
+	}
+
+	/** Slow idle rotation is what moves the camera right now (its frame rate may be capped). */
+	get isCruising(): boolean {
+		return this.cruising;
+	}
+
+	/** Milliseconds until the camera takes over again; 0 = nothing is pending, Infinity = it never will. */
+	get waitMs(): number {
+		if (!this.drifting || this.path || this.tween || this.pressed.size > 0) return 0;
+		return Math.max(this.resumeDelayMs - this.idleMs, 0);
+	}
+
+	/** The frame loop stops drawing while the camera only waits; the time asleep still counts as quiet time. */
+	noteSleep(at: number): void {
+		this.asleepSince = at;
+	}
+
+	noteWake(at: number): void {
+		if (this.asleepSince !== null) this.idleMs += Math.max(at - this.asleepSince, 0);
+		this.asleepSince = null;
 	}
 
 	/**
@@ -193,7 +228,7 @@ export class CameraDirector {
 	}
 
 	get animating(): boolean {
-		return this.path !== null || this.tween !== null || this.pressed.size > 0 || this.drifting;
+		return this.path !== null || this.tween !== null || this.pressed.size > 0 || (this.drifting && this.idleMs >= this.resumeDelayMs);
 	}
 
 	/** 是否正在跑一段巡游路径（TourDirector 据此决定何时发下一腿） */
@@ -425,11 +460,13 @@ export class CameraDirector {
 	beginFocusOrbit(densityDir: Vector3 | null, force = false): void {
 		this.pendingDensityDir = densityDir;
 		this.cruiseAnchor = null;
-		this.idleMs = CRUISE.resumeDelayMs + 1;
+		this.idleMs = (Number.isFinite(this.resumeDelayMs) ? this.resumeDelayMs : 0) + 1;
+		this.disturbed = false;
 		if (force) this.focusOrbitActive = true; // focusOrbit setting: orbit this node even with cruise off
 	}
 
 	flyTo(nodePos: Vector3, nodeRadius: number, onDone?: () => void): void {
+		this.disturbed = true;
 		const dist = Math.min(Math.max(nodeRadius * FLY_TO.distancePerRadius, FLY_TO.minDistance), FLY_TO.maxDistance);
 		// 保持当前视角方向但偏转 15° 方位角——到达时不正对节点，邻域可见
 		const dir = this.camera.position.clone().sub(nodePos);
@@ -461,6 +498,7 @@ export class CameraDirector {
 		// 相机运动只累计帧间隔，不使用 rAF 的绝对时间戳。弹出窗口可有不同的
 		// performance.timeOrigin；绝对时间混用会产生负进度并把相机外插到远处（#14）。
 		void now;
+		this.cruising = false;
 		const frameS = safeFrameSeconds(animationDeltaS);
 		const motionFrameS = safeFrameSeconds(motionDeltaS);
 		const frameMs = frameS * 1000;
@@ -526,8 +564,8 @@ export class CameraDirector {
 			this.controls.update();
 			if (t >= 1) {
 				this.tween = null;
-				tw.onDone?.();
 				this.idleMs = 0; // 到达后等满闲置时长再起巡航
+				tw.onDone?.(); // may start the orbit at once (beginFocusOrbit)
 			}
 			return false;
 		}
@@ -535,9 +573,14 @@ export class CameraDirector {
 		const flying = this.applyFly(motionFrameS);
 
 		if (!flying) this.idleMs += frameMs;
-		if (!flying && this.drifting && this.idleMs > CRUISE.resumeDelayMs) {
+		if (!flying && this.drifting && this.idleMs > this.resumeDelayMs) {
+			if (this.disturbed && !this.tourActive) {
+				this.disturbed = false;
+				if (this.onResume?.()) return false;
+			}
+			this.cruising = true;
 			// 0→满速渐起，无顿挫
-			const ramp = Math.min(Math.max((this.idleMs - CRUISE.resumeDelayMs) / CRUISE.rampUpMs, 0), 1);
+			const ramp = Math.min(Math.max((this.idleMs - this.resumeDelayMs) / CRUISE.rampUpMs, 0), 1);
 			if (this.resolvePivot?.(this.tmpPivot)) {
 				const k = Math.min(1, 1 - Math.exp(-Math.max(frameS, 0.001) * 5));
 				this.controls.target.lerp(this.tmpPivot, k);
@@ -606,17 +649,17 @@ export class CameraDirector {
 				const amp = (phiMax - phiMin) * 0.5;
 				const phase = Math.asin(Math.max(-1, Math.min(1, (a.phi - mid) / amp))) + w * t * 1.15;
 				this.tmpSph.radius = radius;
-				this.tmpSph.theta = a.theta + 0.08 * Math.sin(phase * 0.5);
+				this.tmpSph.theta = a.theta + 0.08 * (Math.sin(phase * 0.5) - Math.sin((phase - w * t * 1.15) * 0.5));
 				this.tmpSph.phi = mid + amp * Math.sin(phase);
 				this.camera.position.setFromSpherical(this.tmpSph).add(this.controls.target);
 			} else if (mode === 'auto') {
 				// Multi-axis continuous drift: incommensurable periods smoothly vary both axis and direction.
-				const drift = Math.sin(0.09 * w * t + 0.4) * 1.45 + 0.65 * Math.cos(0.037 * w * t);
+				const drift = Math.sin(0.09 * w * t + 0.4) * 1.45 + 0.65 * Math.cos(0.037 * w * t) - (Math.sin(0.4) * 1.45 + 0.65); // 0 at t = 0: no jump when it takes over
 				const thetaPhase = w * t * 0.8 + 0.9 * Math.sin(0.18 * w * t);
 				const phiBase = Math.PI * 0.5;
 				const phiStartOffset = Math.max(-1.05, Math.min(1.05, a.phi - phiBase));
 				const phi = Math.min(
-					Math.max(phiBase + 0.95 * Math.sin(w * t * 0.62 + Math.asin(phiStartOffset / 1.05)) + 0.18 * Math.sin(0.23 * w * t), 0.24),
+					Math.max(phiBase + 1.05 * Math.sin(w * t * 0.62 + Math.asin(phiStartOffset / 1.05)) + 0.18 * Math.sin(0.23 * w * t), 0.24),
 					Math.PI - 0.24,
 				);
 				this.tmpSph.radius = radius;

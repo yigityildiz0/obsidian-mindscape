@@ -149,6 +149,74 @@ describe('reduced motion', () => {
 	});
 });
 
+describe('return to the centre after a quiet time', () => {
+	const run = (d: CameraDirector, seconds: number) => {
+		for (let i = 0; i < seconds * 20; i++) d.update(i * 50, 0.05, 0.05);
+	};
+
+	it('waits the chosen seconds, glides back once, then turns', () => {
+		const { director } = makeDirector();
+		director.cruiseEnabled = true;
+		director.resumeDelayMs = 10_000;
+		const home = vi.fn(() => {
+			director.resetView(new Vector3(), 20, () => director.beginFocusOrbit(null));
+			return true;
+		});
+		director.onResume = home;
+		director.flyTo(new Vector3(30, 0, 0), 2); // the user clicked a note
+		run(director, 9);
+		expect(home).not.toHaveBeenCalled();
+		expect(director.isCruising).toBe(false);
+		run(director, 4);
+		expect(home).toHaveBeenCalledTimes(1);
+		expect(director.target.length()).toBeLessThan(1e-6);
+		run(director, 5);
+		expect(home).toHaveBeenCalledTimes(1);
+		expect(director.isCruising).toBe(true);
+	});
+
+	it('a click pauses the rotation; "never" leaves the view alone', () => {
+		const { camera, director } = makeDirector();
+		director.cruiseEnabled = true;
+		director.beginFocusOrbit(null);
+		run(director, 1);
+		expect(director.isCruising).toBe(true);
+		director.pause();
+		director.resumeDelayMs = Infinity;
+		const at = camera.position.clone();
+		run(director, 120);
+		expect(camera.position.distanceTo(at)).toBe(0);
+		expect(director.animating).toBe(false);
+		expect(director.waitMs).toBe(Infinity);
+	});
+
+	it('time spent asleep counts, and a click while asleep starts over', () => {
+		const { director } = makeDirector();
+		director.cruiseEnabled = true;
+		director.resumeDelayMs = 6000;
+		director.noteSleep(1000);
+		director.noteWake(8000);
+		expect(director.waitMs).toBe(0);
+		director.pause();
+		director.noteSleep(9000);
+		director.pause();
+		director.noteWake(20_000);
+		expect(director.waitMs).toBe(6000);
+	});
+
+	it.each(['auto', 'vertical', 'horizontal', 'diagonal'] as const)('%s starts from where the camera is, without a jump', (mode) => {
+		const { camera, director } = makeDirector();
+		camera.position.set(60, 35, 70);
+		director.cruiseEnabled = true;
+		director.cruiseMode = mode;
+		director.beginFocusOrbit(null);
+		const at = camera.position.clone();
+		director.update(0, 0.016, 0.016);
+		expect(director.isCruising).toBe(true);
+		expect(camera.position.distanceTo(at)).toBeLessThan(0.5);
+	});
+});
+
 describe('cruise rotation modes', () => {
 	for (const mode of ['horizontal', 'horizontal-rev', 'vertical', 'diagonal', 'auto'] as const) {
 		it(`${mode} orbits smoothly without NaN or gimbal pole flips`, () => {

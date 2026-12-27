@@ -19,6 +19,7 @@ const ALWAYS_SAME = new Set([
 	'set.related.agentPulse',
 	'set.related.orkestra',
 	'theme.short.oled',
+	'centre.resume.value', // "{n} s": the unit is international
 ]);
 
 /** Genuine cognates / loanwords that a language really writes the same way as English. */
@@ -43,7 +44,8 @@ const SAME_OK: Partial<Record<Lang, string[]>> = {
 	es: ['q.auto', 'set.language.auto', 'preset.name.supernova', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
 	pt: ['card.tag', 'preset.name.supernova', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
 	fr: ['preset.name.cortex', 'preset.name.synapse', 'preset.name.supernova', 'preset.name.minimal', 'q.auto', 'set.language.auto', 'card.tagNotes', 'hud.notes', 'panel.group.galaxies', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
-	pl: ['q.auto', 'set.language.auto', 'card.tag', 'tour.stop'],
+	tr: ['preset.name.hologram'],
+	pl: ['preset.name.hologram', 'q.auto', 'set.language.auto', 'card.tag', 'tour.stop'],
 };
 
 describe('i18n dictionaries', () => {

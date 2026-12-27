@@ -33,9 +33,26 @@ export interface PhysicsSettings {
 	spiral: number; // 切向旋臂力：0=无臂
 	/** Brain-shaped layout: pull onto two ellipsoid hemispheres (0 = off). */
 	cortex: number;
+	/** Constellation: main notes around the centre, each with its own side notes (0 = off). */
+	cluster: number;
 }
 
 export type SizeBy = 'degree' | 'fileSize' | 'uniform';
+
+/** Node drawing: glowing orb, core with a thin ring, or a flat dot. */
+export type NodeStyle = 'orb' | 'core' | 'dot';
+export const NODE_STYLES: readonly NodeStyle[] = ['core', 'orb', 'dot'];
+
+/** Note names in the 3D view: none, only main notes, or more of them while zooming in. */
+export type LabelMode = 'off' | 'main' | 'zoom';
+export const LABEL_MODES: readonly LabelMode[] = ['off', 'main', 'zoom'];
+
+/** Frame rate of the slow idle rotation; everything you do yourself always runs at the display rate. */
+export type CruiseFps = 30 | 60 | 0;
+export const CRUISE_FPS: readonly CruiseFps[] = [30, 60, 0];
+
+/** Seconds of quiet before the view returns to its centre; one step above the longest = it stays where you left it. */
+export const RESUME_DELAY = { min: 1, max: 60, never: 61, step: 1 } as const;
 
 export interface LookSettings {
 	nodeSize: number; // 倍率
@@ -43,6 +60,11 @@ export interface LookSettings {
 	linkCurve: number; // 连线弯曲 0–1（0=直线，几何退化为单段，与旧行为等价）
 	twinkle: number; // 亮星眨眼频率（0=关）
 	sizeBy: SizeBy; // 节点「质量」依据
+	nodeStyle: NodeStyle;
+	/** Calm links 0–1: only the skeleton stays bright, the rest is hushed until you point at a note. */
+	linkFocus: number;
+	/** The far side fades 0–1. */
+	depth: number;
 }
 
 /** 深空背景形态层（v0.4）：三层各自独立开关（0=关），预设给组合，用户可逐层自定义 */
@@ -100,6 +122,11 @@ export interface GalaxySettings {
 	cruisePivot: CruisePivot;
 	/** Note path or name used when cruisePivot is 'node' (e.g. 'Ben.md'). */
 	cruisePivotNode: string;
+	/** Seconds of quiet before the view glides back to its centre and turns again (RESUME_DELAY.never = never). */
+	resumeDelayS: number;
+	cruiseFps: CruiseFps;
+	/** Instrument ring around the pinned centre note. */
+	pinHalo: boolean;
 	/** Global visual theme for the panel and all style presets. */
 	themeMode: ThemeMode;
 	/** Accent/backdrop tint color (#rrggbb) used by soft-dark and tinted-light themes. */
@@ -132,8 +159,7 @@ export interface GalaxySettings {
 	showGhostEdges: boolean;
 	/** 深空星空背景开关（用户选项） */
 	showStarfield: boolean;
-	/** 随镜头缩放逐级显示节点名称（可选，默认关闭） */
-	adaptiveLabels: boolean;
+	labelMode: LabelMode;
 	colorTheme: string;
 	/** Rendering quality: auto (GPU pick + governor) or a manual tier; mobile on desktop = simulation. */
 	qualityOverride: QualityPref;
@@ -173,8 +199,8 @@ export interface GalaxySettings {
 // 默认 = 重做后的「银河」风格预设：致密亮核 + 扁平星盘 + 隐约旋臂（v0.2 银河布局重做）
 export const DEFAULT_SETTINGS: GalaxySettings = {
 	bloom: { strength: 0.35, radius: 0.35, threshold: 0.22 },
-	physics: { repel: 170, linkDistance: 55, linkStrength: 1.1, centerPull: 0.05, flatten: 0.55, coreGravity: 0.1, spiral: 0.02, cortex: 0 },
-	look: { nodeSize: 1, linkOpacity: 0.14, linkCurve: 0.35, twinkle: 0.5, sizeBy: 'degree' },
+	physics: { repel: 170, linkDistance: 55, linkStrength: 1.1, centerPull: 0.05, flatten: 0.55, coreGravity: 0.1, spiral: 0.02, cortex: 0, cluster: 0 },
+	look: { nodeSize: 1, linkOpacity: 0.14, linkCurve: 0.35, twinkle: 0.5, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0 },
 	space: { nebula: 0.35, fieldStars: 0.25, clusterClouds: 0.3 },
 	// Idle cruise is off for new installs; mergeSettings keeps a saved value (existing users keep theirs).
 	cruise: false,
@@ -182,6 +208,9 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	cruiseMode: 'horizontal',
 	cruisePivot: 'center',
 	cruisePivotNode: '',
+	resumeDelayS: 6,
+	cruiseFps: 60,
+	pinHalo: true,
 	themeMode: 'soft-dark',
 	themeTint: '#5b84c4',
 	controlScheme: 'graph',
@@ -200,7 +229,7 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	// 默认关：ghost 幽灵边依赖 Constellation 伴侣插件（尚未正式发布），随 0.4.0 发布但先不打扰普通用户
 	showGhostEdges: false,
 	showStarfield: true,
-	adaptiveLabels: false,
+	labelMode: 'main',
 	colorTheme: 'imported',
 	qualityOverride: 'auto',
 	qualitySchema: QUALITY_SCHEMA,
@@ -248,6 +277,7 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			coreGravity: num(s.physics?.['coreGravity'], d.physics.coreGravity),
 			spiral: num(s.physics?.['spiral'], d.physics.spiral),
 			cortex: num(s.physics?.['cortex'], d.physics.cortex),
+			cluster: num(s.physics?.['cluster'], d.physics.cluster),
 		},
 		look: {
 			nodeSize: num(s.look?.['nodeSize'], d.look.nodeSize),
@@ -257,6 +287,9 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			sizeBy: (['degree', 'fileSize', 'uniform'] as const).includes(s.look?.['sizeBy'] as SizeBy)
 				? (s.look?.['sizeBy'] as SizeBy)
 				: d.look.sizeBy,
+			nodeStyle: NODE_STYLES.includes(s.look?.['nodeStyle'] as NodeStyle) ? (s.look?.['nodeStyle'] as NodeStyle) : d.look.nodeStyle,
+			linkFocus: num(s.look?.['linkFocus'], d.look.linkFocus),
+			depth: num(s.look?.['depth'], d.look.depth),
 		},
 		space: {
 			nebula: num(s.space?.['nebula'], d.space.nebula),
@@ -275,6 +308,9 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			typeof (sv as Record<string, unknown>)['cruisePivotNode'] === 'string'
 				? ((sv as Record<string, unknown>)['cruisePivotNode'] as string).trim()
 				: d.cruisePivotNode,
+		resumeDelayS: Math.min(Math.max(num(sv.resumeDelayS, d.resumeDelayS), RESUME_DELAY.min), RESUME_DELAY.never),
+		cruiseFps: CRUISE_FPS.includes(sv.cruiseFps as CruiseFps) ? (sv.cruiseFps as CruiseFps) : d.cruiseFps,
+		pinHalo: typeof sv.pinHalo === 'boolean' ? sv.pinHalo : d.pinHalo,
 		themeMode: THEME_MODES.includes((sv as Record<string, unknown>)['themeMode'] as ThemeMode)
 			? ((sv as Record<string, unknown>)['themeMode'] as ThemeMode)
 			: d.themeMode,
@@ -333,10 +369,8 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 				? ((sv as Record<string, unknown>)['showGhostEdges'] as boolean)
 				: d.showGhostEdges,
 		showStarfield: typeof sv.showStarfield === 'boolean' ? sv.showStarfield : d.showStarfield,
-		adaptiveLabels:
-			typeof (sv as Record<string, unknown>)['adaptiveLabels'] === 'boolean'
-				? ((sv as Record<string, unknown>)['adaptiveLabels'] as boolean)
-				: d.adaptiveLabels,
+		// before 1.5 there was only the on/off switch of the zoom mode
+		labelMode: LABEL_MODES.includes(sv.labelMode as LabelMode) ? (sv.labelMode as LabelMode) : (sv as Record<string, unknown>)['adaptiveLabels'] === true ? 'zoom' : d.labelMode,
 		colorTheme:
 			typeof (sv as Record<string, unknown>)['colorTheme'] === 'string'
 				? ((sv as Record<string, unknown>)['colorTheme'] as string)
@@ -354,9 +388,9 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 					// v0.4 前存的预设没有 linkCurve/space：按 0 补齐 = 保持存档当时的直线/无背景观感
 					.map((p) => ({
 						...p,
-						physics: { ...p.physics, cortex: num((p.physics as { cortex?: unknown }).cortex, 0) },
+						physics: { ...p.physics, cortex: num((p.physics as { cortex?: unknown }).cortex, 0), cluster: num((p.physics as { cluster?: unknown }).cluster, 0) },
 						surface: SURFACES.includes((p as { surface?: unknown }).surface as Surface) ? p.surface : undefined,
-						look: { ...p.look, linkCurve: num((p.look as { linkCurve?: unknown }).linkCurve, 0) },
+						look: { ...p.look, linkCurve: num((p.look as { linkCurve?: unknown }).linkCurve, 0), nodeStyle: p.look.nodeStyle ?? 'orb', linkFocus: num((p.look as { linkFocus?: unknown }).linkFocus, 0), depth: num((p.look as { depth?: unknown }).depth, 0) },
 						space: {
 							nebula: num((p.space as { nebula?: unknown } | undefined)?.nebula, 0),
 							fieldStars: num((p.space as { fieldStars?: unknown } | undefined)?.fieldStars, 0),
@@ -436,6 +470,7 @@ export function toLayoutParams(p: PhysicsSettings): import('./types').LayoutPara
 		coreGravity: p.coreGravity,
 		spiral: p.spiral,
 		cortex: p.cortex,
+		cluster: p.cluster,
 		velocityDecay: 0.6,
 	};
 }

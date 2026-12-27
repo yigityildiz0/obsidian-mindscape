@@ -7,7 +7,7 @@ import type { App } from 'obsidian';
  */
 export const AGENT_PULSE_EVENT = 'agent-pulse:event';
 
-export type PulseStyleName = 'comet' | 'synapse' | 'ripple' | 'constellation' | 'heat' | 'minimal';
+export type PulseStyleName = 'comet' | 'synapse' | 'ripple' | 'constellation' | 'heat' | 'minimal' | 'target' | 'beam' | 'spark' | 'orbit';
 
 export interface PulseStyle {
 	name: PulseStyleName;
@@ -34,7 +34,7 @@ export interface AgentPulseApi {
 	claimNative(viewType: string): () => void;
 }
 
-const STYLE_NAMES: readonly PulseStyleName[] = ['comet', 'synapse', 'ripple', 'constellation', 'heat', 'minimal'];
+const STYLE_NAMES: readonly PulseStyleName[] = ['comet', 'synapse', 'ripple', 'constellation', 'heat', 'minimal', 'target', 'beam', 'spark', 'orbit'];
 
 /** The Agent Pulse API if that plugin is loaded (load order varies, so call this lazily). */
 export function getAgentPulseApi(app: App): AgentPulseApi | null {

@@ -2092,3 +2092,282 @@ input.gx-tint-picker::-webkit-color-swatch {
 .gx-orbit-pivot-btn:hover {
 	background: var(--gx-accent-soft, rgba(127, 155, 255, 0.16));
 }
+
+/* ---------- 1.5: names of the main notes ---------- */
+
+/* A name stands to the right of its note, joined to it by a thin line in the note's colour. */
+.gx-label.gx-label-main {
+	translate: 0 -50%;
+	padding-left: 18px;
+	font-size: calc(12.5px * var(--gx-label-scale, 1));
+	font-weight: 500;
+	letter-spacing: 0.015em;
+	line-height: 1.2;
+}
+
+.gx-label.gx-label-main::before {
+	content: '';
+	position: absolute;
+	left: 0;
+	top: 50%;
+	width: 13px;
+	height: 1px;
+	background: linear-gradient(to right, transparent, var(--gx-tick, currentColor));
+}
+
+.gx-label.gx-label-main.is-centre {
+	font-size: calc(14px * var(--gx-label-scale, 1));
+	font-weight: 600;
+	letter-spacing: 0.03em;
+}
+
+.gx-label.gx-label-main {
+	max-width: 230px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* ---------- 1.5: panel in clear groups ---------- */
+
+.galaxy-panel .is-hidden {
+	display: none;
+}
+
+.galaxy-panel-row.gx-quick {
+	margin-top: 8px;
+}
+
+/* Looks: three compact cells per row, the description is in the tooltip. */
+.gx-cards {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 6px;
+}
+
+.galaxy-panel .gx-pcard {
+	padding: 8px 4px 7px;
+	text-align: center;
+}
+
+.gx-pcard-n {
+	flex-direction: column;
+	gap: 4px;
+	font-size: 11.5px;
+	font-weight: 500;
+}
+
+.gx-pcard-name {
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.gx-pcard:has(.gx-mine-ops) .gx-pcard-n {
+	padding-right: 0;
+}
+
+/* Topic legend */
+.gx-topics {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	margin-top: 10px;
+}
+
+.galaxy-panel button.gx-topic {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: auto;
+	padding: 3px 9px 3px 7px;
+	border-radius: 999px;
+	border: 1px solid var(--gx-panel-border, rgba(145, 165, 215, 0.16));
+	background: var(--gx-panel-card, rgba(140, 155, 195, 0.08));
+	color: var(--gx-panel-text, inherit);
+	font-size: 11.5px;
+	line-height: 1.4;
+	box-shadow: none;
+	cursor: pointer;
+	transition: opacity 140ms ease, border-color 140ms ease;
+}
+
+.galaxy-panel button.gx-topic:hover,
+.galaxy-panel button.gx-topic.is-on {
+	border-color: var(--gx-folder-color, currentColor);
+}
+
+.galaxy-panel button.gx-topic.is-off {
+	opacity: 0.45;
+}
+
+.gx-topic .gx-folder-dot {
+	width: 8px;
+	height: 8px;
+}
+
+/* Groups: one quiet line each, the arrow on the right. */
+.galaxy-panel .gx-group {
+	margin-top: 0;
+	padding: 0;
+	border-top: 1px solid var(--gx-panel-border, rgba(145, 165, 215, 0.12));
+}
+
+.galaxy-panel .gx-topics + .gx-group,
+.galaxy-panel .gx-preset-host + .gx-group {
+	margin-top: 12px;
+}
+
+.galaxy-panel .gx-group > summary {
+	padding: 10px 2px;
+	font-size: 12.5px;
+	font-weight: 600;
+	letter-spacing: 0.01em;
+	opacity: 0.88;
+	border-radius: 0;
+	flex-wrap: nowrap;
+}
+
+.galaxy-panel .gx-group > summary:hover {
+	background: transparent;
+	opacity: 1;
+}
+
+.galaxy-panel .gx-group > summary:focus-visible,
+.galaxy-panel .gx-row:focus-visible {
+	outline: 2px solid var(--gx-accent, #7f9bff);
+	outline-offset: 1px;
+	border-radius: 6px;
+}
+
+.galaxy-panel .gx-group > .gx-section-body {
+	padding: 0 2px 14px;
+}
+
+.galaxy-panel .gx-group.is-nested {
+	margin-top: 8px;
+}
+
+.galaxy-panel .gx-group.is-nested > summary {
+	padding: 8px 0;
+	font-size: 12px;
+	font-weight: 500;
+	opacity: 0.72;
+}
+
+.galaxy-panel .gx-group.is-nested > .gx-section-body {
+	padding: 0 0 4px;
+}
+
+/* A preset's own values need no badge; only changes are worth a word. */
+.gx-sec-badge:not(.is-dirty):not(.is-preview) {
+	display: none;
+}
+
+.gx-field-label {
+	margin: 8px 0 5px;
+	opacity: 0.85;
+}
+
+.gx-seg.gx-seg-field {
+	margin-top: 0;
+	flex-wrap: nowrap;
+}
+
+.gx-seg.gx-seg-field:first-child {
+	margin-top: 4px;
+}
+
+/* Switch rows */
+.gx-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	min-height: 32px;
+	cursor: pointer;
+}
+
+.gx-row-label {
+	min-width: 0;
+	opacity: 0.85;
+}
+
+.gx-switch {
+	position: relative;
+	flex: none;
+	width: 32px;
+	height: 18px;
+	border-radius: 999px;
+	background: var(--gx-panel-card, rgba(140, 155, 195, 0.14));
+	border: 1px solid var(--gx-panel-border, rgba(145, 165, 215, 0.3));
+	transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.gx-switch::after {
+	content: '';
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: var(--gx-panel-muted, #a5b2ce);
+	transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.gx-row.is-on .gx-switch {
+	background: var(--gx-accent-soft, rgba(127, 155, 255, 0.28));
+	border-color: var(--gx-accent, #7f9bff);
+}
+
+.gx-row.is-on .gx-switch::after {
+	transform: translateX(14px);
+	background: var(--gx-accent, #7f9bff);
+}
+
+.gx-reduced .gx-switch,
+.gx-reduced .gx-switch::after {
+	transition: none;
+}
+
+.galaxy-panel .gx-preset-host > .gx-group.is-nested {
+	margin-top: 4px;
+	border-top: none;
+}
+
+.galaxy-panel input.gx-orbit-pivot-input {
+	height: 30px;
+	background: var(--gx-panel-input, rgba(0, 0, 0, 0.28));
+	border: 1px solid var(--gx-panel-border, rgba(145, 165, 215, 0.22));
+	border-radius: 8px;
+}
+
+.galaxy-panel button.gx-orbit-pivot-btn {
+	height: 30px;
+	border-radius: 8px;
+	box-shadow: none;
+	background: var(--gx-panel-card, rgba(255, 255, 255, 0.06));
+	border: 1px solid var(--gx-panel-border, rgba(145, 165, 215, 0.22));
+}
+
+.galaxy-panel .gx-seg.gx-seg-field button {
+	flex: 1 1 0;
+}
+
+/* The limits float over the gap instead of keeping an empty line for themselves. */
+.gx-slider {
+	position: relative;
+}
+
+.gx-slider-bounds {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: -10px;
+	font-size: 10.5px;
+	pointer-events: none;
+}
+
+.galaxy-panel .gx-nav-sub {
+	margin: 6px 0 8px;
+}

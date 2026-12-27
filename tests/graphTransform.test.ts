@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { fitGraphPositions } from '../src/render/graphTransform';
 
+describe('pinned centre', () => {
+	it('keeps the pinned note exactly in the middle', () => {
+		const target = new Float32Array(9);
+		fitGraphPositions(new Float32Array([5, 6, 7, 100, 0, 0, -40, 20, 9]), target, 3, 500, new Float32Array([1, 9, 9]), 0);
+		expect([...target.slice(0, 3)]).toEqual([0, 0, 0]);
+		expect(target[3]).toBeCloseTo(95);
+	});
+});
+
 describe('fitGraphPositions', () => {
 	it('moves an off-center graph to the world origin without changing its scale', () => {
 		const source = new Float32Array([90, -40, 20, 110, -40, 20]);

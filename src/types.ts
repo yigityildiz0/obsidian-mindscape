@@ -21,6 +21,8 @@ export interface GraphLink {
 export interface GraphData {
 	nodes: GraphNode[];
 	links: GraphLink[];
+	/** Main notes and their side notes (constellation layout); set by the controller. */
+	clusters?: import('./layout/clusters').ClusterPlan | null;
 }
 
 export interface LayoutParams {
@@ -32,7 +34,11 @@ export interface LayoutParams {
 	coreGravity: number; // 径向核心引力：致密亮核 + 径向密度梯度（度数加权，hub 沉核）
 	spiral: number; // 切向旋臂力：把盘梳成对数旋臂（0=无臂）
 	cortex: number; // brain-shaped layout strength (two hemispheres, 0 = off)
+	/** Constellation layout strength: main notes around the centre, side notes around them (0 = off). */
+	cluster?: number;
 	velocityDecay: number;
+	/** Optional node index anchored at the origin (0,0,0), e.g. the pinned orbit pivot note. */
+	pinnedIndex?: number;
 }
 
 export interface FrameStats {

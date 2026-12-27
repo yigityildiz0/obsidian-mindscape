@@ -138,7 +138,7 @@ export function buildFieldStars(volumeRadius: number, density: number, scale = 1
 	const geo = new BufferGeometry();
 	geo.setAttribute('position', new BufferAttribute(pos, 3));
 	geo.setAttribute('color', new BufferAttribute(col, 3));
-	const mat = new PointsMaterial({
+	const mat = new PointsMaterial({ fog: false,
 		size: fieldStarSize(volumeRadius),
 		sizeAttenuation: true,
 		map: createStarDiscTexture(),
@@ -181,7 +181,7 @@ export function buildStarfield(shellRadius: number, scale = 1): { group: Group; 
 		const geo = new BufferGeometry();
 		geo.setAttribute('position', new BufferAttribute(pos, 3));
 		geo.setAttribute('color', new BufferAttribute(col, 3));
-		const mat = new PointsMaterial({
+		const mat = new PointsMaterial({ fog: false,
 			size: cls.size * 1.45,
 			sizeAttenuation: false,
 			map: createStarDiscTexture(),

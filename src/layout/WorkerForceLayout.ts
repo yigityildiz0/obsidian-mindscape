@@ -80,6 +80,7 @@ export class WorkerForceLayout implements LayoutEngine {
 				links: linkIdx.buffer,
 				degrees: degrees.buffer,
 				groups: groups.buffer,
+				clusters: data.clusters ?? null,
 				params,
 				initialAlpha,
 				bufA,
