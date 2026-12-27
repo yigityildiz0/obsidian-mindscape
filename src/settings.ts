@@ -447,7 +447,8 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 		},
 		cruise: typeof sv.cruise === 'boolean' ? sv.cruise : d.cruise,
 		cruiseSpeed: Math.min(Math.max(num((sv as Record<string, unknown>)['cruiseSpeed'], d.cruiseSpeed), 0.1), 4),
-		cruiseMode: CRUISE_MODES.includes((sv as Record<string, unknown>)['cruiseMode'] as CruiseMode)
+		// 1.6 and older: a turned-off cruise still carries the old default direction, nobody chose it
+		cruiseMode: sv.cruise === false && !sv.atlas && (sv as Record<string, unknown>)['cruiseMode'] === 'horizontal' ? d.cruiseMode : CRUISE_MODES.includes((sv as Record<string, unknown>)['cruiseMode'] as CruiseMode)
 			? ((sv as Record<string, unknown>)['cruiseMode'] as CruiseMode)
 			: d.cruiseMode,
 		cruisePivot: CRUISE_PIVOTS.includes((sv as Record<string, unknown>)['cruisePivot'] as CruisePivot)

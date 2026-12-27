@@ -59,7 +59,7 @@ flowchart LR
 | **Local and private** | No network requests, no telemetry. Details in [Privacy and security](#privacy-and-security). |
 
 <p align="center">
-  <img src="docs/assets/presets.png" alt="Nine looks side by side, each labelled: Minimal, Core, Nerve, Timeline, Wave, Compass, Curtains, Blossom and Cortex" width="100%" />
+  <img src="docs/assets/presets.png" alt="Twelve looks side by side, each labelled: Minimal, Core, Nerve, Timeline, Wave, Compass, Circuit, Islands, Vortex, Bridges, Mandala and Crystal" width="100%" />
 </p>
 
 <table>

@@ -462,7 +462,7 @@ export class GraphController {
 			this.renderer?.refreshClusterClouds(); // 集群云雾按沉降后的坐标重算
 			if (!this.threadsDrawn) this.renderer?.showForm();
 			this.threadsDrawn = false;
-			if (!this.store.data.clusters?.targets) this.settledPlaces.set(this.lookId(), this.store.positions.slice());
+			if (!this.store.data.clusters?.targets) this.settledPlaces.set(this.settings.activePreset, this.store.positions.slice());
 			if (this.settings.physics.cortex > 0) this.renderer?.recolor(); // midline fade follows settled hemispheres
 			this.director?.setDistanceLimits(this.computeFraming().radius);
 			this.fitAfterColdStart();
@@ -633,14 +633,18 @@ export class GraphController {
 		this.topTagList = topTags(this.store.data, 12, this.settings.tagLens);
 		if (!this.renderer) return;
 		if (kind === 'attributes') {
-			this.renderer.refreshAttributes(this.store.data);
+			if (this.preview) this.preview.data = { ...this.preview.data, nodes: this.store.data.nodes };
+			this.renderer.refreshAttributes(this.preview?.data ?? this.store.data);
 			this.applyTagLens();
 			return;
 		}
 		this.indexById = null;
 		this.flow?.setLinks([], '#ffffff');
 		this.pulses?.clear(); // node indices are about to change
-		this.dropPreview();
+		if (this.dropPreview()) {
+			this.applyCruise();
+			this.frameLook(this.lookById(this.settings.activePreset));
+		}
 		this.settledPlaces.clear();
 		this.tour?.abort(); // 索引即将重排，中止巡游以免飞错节点
 		if (this.hovered >= 0) this.onNodeEvent?.('hover', null);
@@ -1037,8 +1041,7 @@ export class GraphController {
 
 	/** The built-in look this one is made of: its camera sequence and its signal effect. */
 	lookId(): string {
-		if (this.preview) return this.preview.id;
-		const { activePreset, look } = this.settings;
+		const { activePreset, look } = this.preview ? { activePreset: this.preview.id, look: this.preview.look } : this.settings;
 		if (STYLE_PRESETS.some((p) => p.id === activePreset)) return activePreset;
 		return STYLE_PRESETS.find((p) => p.look.form === look.form && (look.form !== 'none' || p.id === 'minimal'))?.id ?? 'minimal';
 	}
@@ -1118,6 +1121,7 @@ export class GraphController {
 
 	/** 风格预设 = 辉光+力学+外观+星空+配色 成套切换（点击提交） */
 	applyStylePreset(p: StylePreset, fresh = false): void {
+		const shown = this.renderer?.shownPositions(); // a click on a previewed look goes on from the preview
 		this.dropPreview();
 		if (!fresh) this.stashLook();
 		// a look comes back the way it was left, unless its defaults are asked for
@@ -1138,7 +1142,7 @@ export class GraphController {
 		this.frameLook(p);
 		if (this.settings.look.form !== 'none' && this.store.data.nodes.length > 0 && !this.store.data.clusters?.targets) new Notice(t('look.tooFew'));
 		this.clearSelection();
-		this.playOpening();
+		this.playOpening(shown);
 		this.saveSoon();
 	}
 
@@ -1152,7 +1156,7 @@ export class GraphController {
 	private settledPlaces = new Map<string, Float32Array>();
 	private threadsDrawn = false;
 	private reframe = false;
-	private preview: { id: string; data: GraphData; positions: Float32Array; layout: LayoutEngine | null } | null = null;
+	private preview: { id: string; look: LookSettings; data: GraphData; positions: Float32Array; layout: LayoutEngine | null } | null = null;
 	private previewTimer = 0;
 
 	private drawThreads = (): void => {
@@ -1167,12 +1171,12 @@ export class GraphController {
 	}
 
 	/** The look comes to life: its notes, its threads and its camera, each in its own way. */
-	private playOpening(): void {
+	private playOpening(shown?: Float32Array): void {
 		const { renderer, director } = this;
 		if (!renderer || !director || this.store.data.nodes.length === 0) return;
 		const look = this.lookId();
 		const { seconds } = OPENINGS[look] ?? OPENINGS['minimal']!;
-		const from = renderer.shownPositions();
+		const from = shown ?? renderer.shownPositions();
 		renderer.hideForm();
 		let stage: OpeningStage | null = null;
 		renderer.startMotion(seconds, (u, target, out) => {
@@ -1250,7 +1254,7 @@ export class GraphController {
 				layout = null; // no worker here: the preview shows light and colours only
 			}
 		}
-		this.preview = { id: p.id, data, positions, layout };
+		this.preview = { id: p.id, look: p.look, data, positions, layout };
 		renderer.hideForm();
 		renderer.refreshAttributes(data);
 		renderer.usePositions(positions);
@@ -2159,6 +2163,7 @@ export class GraphController {
 			},
 			onCruise: (on) => {
 				if (this.director) this.director.cruiseEnabled = on;
+				this.requestRender();
 				this.saveSoon();
 			},
 			onCruiseMode: (mode) => {

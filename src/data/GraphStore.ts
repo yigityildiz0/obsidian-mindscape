@@ -403,7 +403,7 @@ export class GraphStore extends Component {
 			this.pendingRenames.clear();
 			const changed = !sameAttributes(this.data, next);
 			// keep the link order the adjacency and the render buffers were built with
-			this.data = { nodes: next.nodes, links: this.data.links };
+			this.data = { ...this.data, nodes: next.nodes };
 			if (changed) this.onChanged?.('attributes');
 			void this.refreshGhost();
 			return;
