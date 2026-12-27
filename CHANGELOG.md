@@ -2,6 +2,25 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-27
+
+### Added
+- **Six new looks**: **Circuit** (topics as chips on a board), **Islands**, **Vortex**, **Bridges** (your notes on a time line, links as arches), **Mandala** and **Crystal**. Eighteen in all.
+- **Every look has its own opening**: notes grow along the threads of *Nerve*, rain down and become *Wave*, *Blossom* opens from a bud. The camera flies in with them. **Replay opening** is a button next to the motion menu and a command.
+- **Real previews**: hovering over a look now shows the look itself, with its places, threads and camera, not only its light. Moving away brings everything back exactly.
+- **Cinematic motion**: a camera sequence made for each look, now the default for new installs. More movements to choose from: turn in place, spiral, drone flight, crane, dolly shot, figure eight, pendulum, breathing.
+- **Quick settings** at the top of the panel: brightness, color separation, motion, replay, background. Commands for motion, next look, brighter and darker, so you can give them hotkeys.
+- **Color separation** and a **color-blind** option that pull similar topic colors apart.
+- **Signals made for each look** (with Agent Pulse 1.4): they travel along the threads of the look instead of straight through the picture.
+
+### Changed
+- **Made to grow**: topics are found in any vault from folders, tags or links, without a list of names. They keep their color and place; a new topic takes a free place and a new color, and a renamed folder keeps both. Compositions work from the first note on.
+- *Nerve*, *Timeline*, *Supernova* and *Curtains* are less bright. While an agent works, notes, links and threads step back so that the signal leads the eye.
+- No hover boxes in the panel.
+
+### Fixed
+- A slider whose default is at one end no longer shows a filled half track.
+
 ## [1.6.0] - 2026-12-27
 
 ### Added

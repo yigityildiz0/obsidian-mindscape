@@ -39,7 +39,7 @@ export interface StylePreset {
 }
 
 /** Shown first in the panel; the other looks wait behind "more". */
-export const FEATURED_PRESETS: readonly string[] = ['minimal', 'reactor', 'nerve', 'stream', 'wave', 'compass'];
+export const FEATURED_PRESETS: readonly string[] = ['minimal', 'reactor', 'nerve', 'stream', 'wave', 'compass', 'circuit', 'isles', 'vortex', 'bridges', 'mandala', 'crystal'];
 
 /** Forms place the notes themselves; the forces only smooth the way there. */
 export const FORM_PHYSICS: PhysicsSettings = { repel: 20, linkDistance: 30, linkStrength: 0.1, centerPull: 0, flatten: 0, coreGravity: 0, spiral: 0, cortex: 0, cluster: 0.8 };
@@ -63,14 +63,14 @@ export const STYLE_PRESETS: StylePreset[] = [
 	{
 		id: 'nerve', name: '神经', nameEn: 'Nerve', starfield: false, theme: 'aurora', frameElevDeg: 12, frameSide: 0.3,
 		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
-		bloom: { strength: 0.6, radius: 0.55, threshold: 0.08 },
+		bloom: { strength: 0.32, radius: 0.45, threshold: 0.25 },
 		physics: FORM_PHYSICS,
 		look: { nodeSize: 0.7, linkOpacity: 0.08, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.45, form: 'nerve', fibres: 0.85, motion: 1 },
 	},
 	{
 		id: 'stream', name: '时间流', nameEn: 'Timeline', starfield: false, theme: 'synapse', frameElevDeg: 10, frameSide: 0, frameTurnDeg: -90, swingDeg: 32, frameZoom: 1.4,
 		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
-		bloom: { strength: 0.6, radius: 0.5, threshold: 0.08 },
+		bloom: { strength: 0.3, radius: 0.42, threshold: 0.25 },
 		physics: FORM_PHYSICS,
 		look: { nodeSize: 0.7, linkOpacity: 0.08, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.35, form: 'stream', fibres: 0.9, motion: 1 },
 	},
@@ -103,6 +103,48 @@ export const STYLE_PRESETS: StylePreset[] = [
 		look: { nodeSize: 0.75, linkOpacity: 0.06, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.4, form: 'bloom', fibres: 0.85, motion: 1 },
 	},
 	{
+		id: 'circuit', name: '电路', nameEn: 'Circuit', starfield: false, theme: 'synapse', frameElevDeg: 16, frameSide: 0, frameTurnDeg: -90, swingDeg: 40, frameZoom: 1.1,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.25, radius: 0.4, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.8, linkOpacity: 0.05, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'dot', linkFocus: 1, depth: 0.4, form: 'circuit', fibres: 0.85, motion: 1 },
+	},
+	{
+		id: 'isles', name: '群岛', nameEn: 'Islands', starfield: false, theme: 'hubble', frameElevDeg: 42, frameSide: 0.2, frameZoom: 1.25,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.25, radius: 0.4, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.85, linkOpacity: 0.05, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'dot', linkFocus: 1, depth: 0.4, form: 'isles', fibres: 1, motion: 1 },
+	},
+	{
+		id: 'vortex', name: '漩涡', nameEn: 'Vortex', starfield: false, theme: 'aurora', frameElevDeg: 30, frameSide: 0.2,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.35, radius: 0.4, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.7, linkOpacity: 0.05, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.4, form: 'vortex', fibres: 0.7, motion: 1 },
+	},
+	{
+		id: 'bridges', name: '桥', nameEn: 'Bridges', starfield: false, theme: 'sunset', frameElevDeg: 8, frameSide: 0, frameTurnDeg: -90, swingDeg: 32, frameZoom: 1.25,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.3, radius: 0.4, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.75, linkOpacity: 0.05, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'dot', linkFocus: 1, depth: 0.3, form: 'bridges', fibres: 0.75, motion: 1 },
+	},
+	{
+		id: 'mandala', name: '曼陀罗', nameEn: 'Mandala', starfield: false, theme: 'cyber', frameElevDeg: 8, frameSide: 0, frameTurnDeg: -90, swingDeg: 40, frameZoom: 1,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.3, radius: 0.4, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.75, linkOpacity: 0.05, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'dot', linkFocus: 1, depth: 0.3, form: 'mandala', fibres: 0.75, motion: 1 },
+	},
+	{
+		id: 'crystal', name: '水晶', nameEn: 'Crystal', starfield: false, theme: 'synapse', frameElevDeg: 16, frameSide: 0.3,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.35, radius: 0.4, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.75, linkOpacity: 0.05, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'core', linkFocus: 1, depth: 0.5, form: 'crystal', fibres: 0.8, motion: 1 },
+	},
+	{
 		// The Minimal look of 1.4: one woven net shaped by the links alone
 		id: 'web', name: '网', nameEn: 'Web', starfield: false, theme: 'matrix', frameElevDeg: 18,
 		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
@@ -120,9 +162,9 @@ export const STYLE_PRESETS: StylePreset[] = [
 	{
 		id: 'supernova', name: '超新星', nameEn: 'Supernova', starfield: false, theme: 'sunset', frameElevDeg: 22,
 		space: { nebula: 0.45, fieldStars: 0.2, clusterClouds: 0.4 },
-		bloom: { strength: 0.9, radius: 0.4, threshold: 0.18 },
+		bloom: { strength: 0.4, radius: 0.4, threshold: 0.3 },
 		physics: { repel: 260, linkDistance: 62, linkStrength: 1.1, centerPull: 0.03, flatten: 0, coreGravity: -0.08, spiral: 0, cortex: 0, cluster: 0 },
-		look: { nodeSize: 1.3, linkOpacity: 0.24, linkCurve: 0.3, twinkle: 1.5, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
+		look: { nodeSize: 1.15, linkOpacity: 0.11, linkCurve: 0.3, twinkle: 1.5, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
 	},
 	// —— Mindscape additions ——
 	{

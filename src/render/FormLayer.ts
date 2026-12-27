@@ -54,14 +54,15 @@ varying vec2 vRun;
 uniform float uTime;
 uniform float uGrow;
 uniform float uLight;
+uniform float uCalm;
 void main() {
-	// a spark runs outwards on every strand, each at its own moment; the growing tip glows
-	float f = abs(fract(vRun.x * 0.9 - uTime * (0.07 + 0.06 * vRun.y) + vRun.y * 7.0) - 0.5) * 2.0;
-	float spark = pow(max(1.0 - f, 0.0), 22.0);
+	// the strand breathes: a wide, slow swell in its own colour. White and sharp belongs to the agents alone.
+	float f = 0.5 + 0.5 * cos(6.2831853 * (vRun.x * 0.8 - uTime * (0.035 + 0.025 * vRun.y) + vRun.y * 7.0));
+	float swell = f * f * f;
 	float tip = smoothstep(uGrow - 0.22, uGrow, vRun.x) * step(uGrow, 1.1);
-	float a = vColor.a * (1.0 + (1.0 - uLight) * (1.5 * spark + 1.6 * tip));
+	float a = vColor.a * (1.0 + (1.0 - uLight) * (0.55 * swell * uCalm + 1.2 * tip));
 	if (a < 0.003) discard;
-	vec3 c = mix(vColor.rgb, vec3(1.0), (1.0 - uLight) * min(0.45 * spark + 0.4 * tip, 0.6));
+	vec3 c = mix(vColor.rgb, vec3(1.0), (1.0 - uLight) * 0.25 * tip);
 	gl_FragColor = vec4(c, min(a, 1.0));
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
@@ -197,6 +198,7 @@ export class FormLayer {
 		uOpacity: { value: 1 },
 		uDim: { value: 1 },
 		uLight: { value: 0 },
+		uCalm: { value: 1 },
 		uPixelScale: { value: 1 },
 		uMinPoint: { value: 1.5 },
 		uRipple: { value: 0 },
@@ -208,6 +210,8 @@ export class FormLayer {
 	private growth = 0;
 	private dimTarget = 1;
 	private speed = 1;
+	private signals = false;
+	private focused = false;
 	private sceneryOn = true;
 	private ready = false;
 
@@ -354,7 +358,19 @@ export class FormLayer {
 	}
 
 	setFocus(on: boolean): void {
-		this.dimTarget = on ? 0.16 : 1;
+		this.focused = on;
+		this.syncDim();
+	}
+
+	/** An agent is at work: the form steps back and holds its breath, so the only thing that moves is the signal. */
+	setSignals(on: boolean): void {
+		if (on === this.signals) return;
+		this.signals = on;
+		this.syncDim();
+	}
+
+	private syncDim(): void {
+		this.dimTarget = this.focused ? 0.16 : this.signals ? 0.4 : 1;
 	}
 
 	setPixelScale(v: number, pixelRatio: number): void {
@@ -372,8 +388,9 @@ export class FormLayer {
 		}
 		const k = Math.min(dt * 7, 1);
 		u.uDim.value += (this.dimTarget - u.uDim.value) * k;
+		u.uCalm.value += ((this.signals ? 0 : 1) - u.uCalm.value) * Math.min(dt * 2.5, 1);
 		if (still || this.speed <= 0) return;
-		u.uTime.value = (u.uTime.value + dt * this.speed) % 10_000;
+		u.uTime.value = (u.uTime.value + dt * this.speed * (0.25 + 0.75 * u.uCalm.value)) % 10_000;
 		for (const s of this.spins) s.object.quaternion.setFromAxisAngle(s.axis, u.uTime.value * s.speed);
 	}
 

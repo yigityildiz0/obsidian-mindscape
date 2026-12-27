@@ -13,6 +13,7 @@ function placeholders(s: string): string[] {
 
 /** Brand names and endonyms that stay identical to English in every language. */
 const ALWAYS_SAME = new Set([
+	'preset.name.mandala',
 	'set.language.en',
 	'set.language.zh',
 	'set.heading.import',
@@ -43,7 +44,7 @@ const SAME_OK: Partial<Record<Lang, string[]>> = {
 	it: ['panel.sec.tour', 'q.auto', 'card.tag', 'set.language.auto', 'preset.name.supernova'],
 	es: ['q.auto', 'set.language.auto', 'preset.name.supernova', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
 	pt: ['card.tag', 'preset.name.supernova', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
-	fr: ['preset.name.cortex', 'preset.name.synapse', 'preset.name.supernova', 'preset.name.minimal', 'q.auto', 'set.language.auto', 'card.tagNotes', 'hud.notes', 'panel.group.galaxies', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
+	fr: ['preset.name.circuit', 'preset.name.vortex', 'preset.name.cortex', 'preset.name.synapse', 'preset.name.supernova', 'preset.name.minimal', 'q.auto', 'set.language.auto', 'card.tagNotes', 'hud.notes', 'panel.group.galaxies', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
 	tr: ['preset.name.hologram'],
 	pl: ['preset.name.hologram', 'q.auto', 'set.language.auto', 'card.tag', 'tour.stop'],
 };

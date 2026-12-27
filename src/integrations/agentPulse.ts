@@ -7,7 +7,10 @@ import type { App } from 'obsidian';
  */
 export const AGENT_PULSE_EVENT = 'agent-pulse:event';
 
-export type PulseStyleName = 'comet' | 'synapse' | 'ripple' | 'constellation' | 'heat' | 'minimal' | 'target' | 'beam' | 'spark' | 'orbit';
+/** Effects made for one look; anywhere else they still work along the plain links. */
+export const SIGNATURES = ['relay', 'current', 'charge', 'sweep', 'drop', 'veil', 'pollen', 'packet', 'beacon', 'pull', 'span', 'weave', 'refract'] as const;
+export type Signature = (typeof SIGNATURES)[number];
+export type PulseStyleName = 'comet' | 'synapse' | 'ripple' | 'constellation' | 'heat' | 'minimal' | 'target' | 'beam' | 'spark' | 'orbit' | Signature;
 
 export interface PulseStyle {
 	name: PulseStyleName;
@@ -30,11 +33,12 @@ export interface PulseEvent {
 
 export interface AgentPulseApi {
 	version: number;
-	style(): PulseStyle;
-	claimNative(viewType: string): () => void;
+	/** `look` = the look that is open: with automatic matching on, the answer is the effect made for it. */
+	style(look?: string): PulseStyle;
+	claimNative(viewType: string, info?: { look: () => string }): () => void;
 }
 
-const STYLE_NAMES: readonly PulseStyleName[] = ['comet', 'synapse', 'ripple', 'constellation', 'heat', 'minimal', 'target', 'beam', 'spark', 'orbit'];
+const STYLE_NAMES: readonly PulseStyleName[] = ['comet', 'synapse', 'ripple', 'constellation', 'heat', 'minimal', 'target', 'beam', 'spark', 'orbit', ...SIGNATURES];
 
 /** The Agent Pulse API if that plugin is loaded (load order varies, so call this lazily). */
 export function getAgentPulseApi(app: App): AgentPulseApi | null {
@@ -45,10 +49,10 @@ export function getAgentPulseApi(app: App): AgentPulseApi | null {
 }
 
 /** Read the style defensively: unknown names fall back to 'comet', numbers are clamped. */
-export function readPulseStyle(api: AgentPulseApi | null): PulseStyle {
+export function readPulseStyle(api: AgentPulseApi | null, look?: string): PulseStyle {
 	let raw: Partial<PulseStyle> = {};
 	try {
-		raw = api?.style() ?? {};
+		raw = api?.style(look) ?? {};
 	} catch {
 		raw = {};
 	}

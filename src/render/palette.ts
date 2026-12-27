@@ -202,12 +202,12 @@ export function colorGroupsNeedTags(groups: readonly ColorGroup[]): boolean {
 }
 
 /**
- * 用户的 2D 图谱配色 → 节点调色函数。
+ * 用户的 2D 图谱配色 → 节点调色函数；没有命中任何组的笔记由 `rest` 决定（主题色，见 data/topicPlan.ts）。
  * 语义对齐自带图谱：自上而下首个命中生效，大小写不敏感，支持 path:"带空格目录" / file: / tag: / -取反 / OR / (分组)；无命中走回退调色板。
  * Fast path: exact `path:"..."` entries are indexed into a Map so large per-note colorGroup lists
  * (e.g. 300+ notes) resolve in O(1) while strictly preserving top-to-bottom rule precedence.
  */
-export function makeNodeColorFn(groups: ColorGroup[]): NodeColorFn {
+export function makeNodeColorFn(groups: readonly ColorGroup[], rest: NodeColorFn = () => NEUTRAL): NodeColorFn {
 	const parsed: ParsedColorGroup[] = [];
 	const exactPath = new Map<string, { idx: number; color: Color }>();
 	const fallbackRules: { idx: number; group: ParsedColorGroup }[] = [];
@@ -234,7 +234,7 @@ export function makeNodeColorFn(groups: ColorGroup[]): NodeColorFn {
 			const exact = exactPath.get(low);
 			if (exact && exact.idx < firstFallbackIdx) return exact.color;
 			if (fallbackRules.length === 0) {
-				return exact ? exact.color : folderColor(node.folderTop, false);
+				return exact ? exact.color : rest(node);
 			}
 			const limit = exact ? exact.idx : Infinity;
 			for (let i = 0; i < fallbackRules.length; i++) {
@@ -242,18 +242,15 @@ export function makeNodeColorFn(groups: ColorGroup[]): NodeColorFn {
 				if (r.idx >= limit) break;
 				if (matchesGroup(node, r.group)) return r.group.color;
 			}
-			return exact ? exact.color : folderColor(node.folderTop, false);
+			return exact ? exact.color : rest(node);
 		}
 		for (let i = 0; i < parsed.length; i++) {
 			const g = parsed[i]!;
 			if (matchesGroup(node, g)) return g.color;
 		}
-		return folderColor(node.folderTop, false);
+		return rest(node);
 	};
 }
-
-export const fallbackColorFn: NodeColorFn = (node) =>
-	node.tag ? TAG : folderColor(node.folderTop, node.unresolved);
 
 const tagColorCache = new Map<string, Color>();
 
@@ -275,65 +272,10 @@ export function makeTagColorFn(base: NodeColorFn): NodeColorFn {
 	};
 }
 
-// Obsidian 标准色族 hsl(h, 60%, 60%) 的色相轮（与 Rick 的 9 组配色同族）；
-// 有 colorGroups 时那套优先，本表是无配置文件夹的回退
-const HUES = [0, 40, 80, 120, 160, 200, 240, 280, 320];
-
-const NEUTRAL = new Color('#9aa4b2'); // 未分组
+/** Notes without any topic. */
+export const NEUTRAL = new Color('#9aa4b2');
 const UNRESOLVED = new Color('#7a8499'); // 幽灵
 const TAG = new Color('#d8a94b'); // 标签节点：暖琥珀，与文件夹色相/未解析灰区分，读作「元/结构」
-
-const cache = new Map<string, Color>();
-
-/**
- * 按笔记数排名给回退色相，替代原来的 `HUES[hash32(folder) % 9]`。
- *
- * 原实现的缺陷（实测 Rick 的库）：14 个顶层文件夹撞 9 个色相槽，且 hash 是乱序的 →
- * 99Archive(545 篇) / 90故纸堆(86) / Readwise(68) 拿到**同一个蓝**，共 1184 篇＝全库 37%
- * 落在读不出区别的颜色上。0.5.0 把配色图例做进面板后，这个缺陷会被直接摆到用户眼前。
- *
- * 修法两点：① 按笔记数降序发色相，大文件夹优先拿到不撞的；② **只发给真正要回退的文件夹**——
- * 已被 colorGroups 覆盖的不占槽位（Rick 的 9 个导入组占 9 个文件夹，剩 5 个正好各拿一个独立色相）。
- * 超过 9 个待发文件夹时仍会回收色相（色轮就这么大），但撞的是最小的那几个，不再是最大的。
- *
- * @param foldersByCount 顶层文件夹，**按笔记数降序**（见 noteFilter.folderStats）
- * @param covered 该文件夹是否已被 colorGroups 覆盖（覆盖的不占色相槽）
- */
-export function assignFolderHues(foldersByCount: readonly string[], covered: (folder: string) => boolean): void {
-	cache.clear();
-	let i = 0;
-	for (const f of foldersByCount) {
-		if (f === '' || covered(f)) continue;
-		const hue = HUES[i % HUES.length] ?? 0;
-		cache.set(f, new Color().setHSL(hue / 360, 0.6, 0.6));
-		i++;
-	}
-}
-
-/** 判断顶层文件夹是否已被某个配色组整组吃掉（语义对齐 makeNodeColorFn；tag:/file:/取反只覆盖局部，不占文件夹色槽） */
-export function folderCoveredByGroups(folder: string, groups: readonly ColorGroup[]): boolean {
-	if (!folder) return false;
-	const folderPrefix = `${folder.toLowerCase()}/`;
-	return groups.some((g) => {
-		const term = singleTerm(getParsedColorQuery(g.query));
-		if (!term) return false;
-		if (term.negated || (term.kind !== 'path' && term.kind !== 'any')) return false;
-		return folderPrefix.includes(term.value);
-	});
-}
-
-export function folderColor(folderTop: string, unresolved: boolean): Color {
-	if (unresolved) return UNRESOLVED;
-	if (folderTop === '') return NEUTRAL;
-	let c = cache.get(folderTop);
-	if (!c) {
-		// assignFolderHues 之后新出现的文件夹（重建之间新建的）：回落 hash，下次重建即归位
-		const hue = HUES[hash32(folderTop) % HUES.length] ?? 0;
-		c = new Color().setHSL(hue / 360, 0.6, 0.6);
-		cache.set(folderTop, c);
-	}
-	return c;
-}
 
 /** 链接色：端点色 50/50 混合 → 去饱和 60% + 压亮度（NASA 细灰线，辉光由 bloom 给） */
 export function linkColor(a: Color, b: Color): Color {

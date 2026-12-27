@@ -124,11 +124,12 @@ describe('mergeSettings adaptive labels (PR #16)', () => {
 });
 
 describe('mergeSettings: Mindscape keys', () => {
-	it('new install: graph controls, no focus orbit, idle cruise off, space surface', () => {
+	it('new install: graph controls, no focus orbit, cinematic motion on, space surface', () => {
 		const m = mergeSettings(undefined);
 		expect(m.controlScheme).toBe('graph');
 		expect(m.focusOrbit).toBe(false);
-		expect(m.cruise).toBe(false);
+		expect(m.cruise).toBe(true);
+		expect(m.cruiseMode).toBe('cinema');
 		expect(m.surface).toBe('space');
 		expect(m.physics.cortex).toBe(0);
 		expect(m.galaxyImportOffered).toBe(false);

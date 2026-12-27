@@ -74,6 +74,7 @@ uniform float uTime;
 uniform float uLightMode; // 0 = 深空（白热核心），1 = 晨昼（墨水圆盘 + rim）
 uniform float uDiskR; // disk radius in sprite space (0.5 = no halo room)
 uniform float uHalo; // soft outer halo strength (dark mode, quality tiers with halo)
+uniform float uGain; // overall brightness of the notes
 uniform float uHubGlow; // HDR lift of hub cores so bloom picks hubs over small nodes
 
 void main() {
@@ -125,7 +126,7 @@ void main() {
 	}
 	alpha *= mix(1.0, 0.45, vGhost) * vDim * vCoverage * vFade;
 	if (alpha < 0.003) discard;
-	gl_FragColor = vec4(rgb, alpha);
+	gl_FragColor = vec4(rgb * uGain, alpha);
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 	#include <premultiplied_alpha_fragment>

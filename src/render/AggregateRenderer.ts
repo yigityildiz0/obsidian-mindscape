@@ -18,6 +18,7 @@ import {
 	ShaderMaterial,
 	Vector2,
 	Vector3,
+	Quaternion,
 	WebGLRenderer,
 	WebGLRenderTarget,
 } from 'three';
@@ -35,10 +36,11 @@ import {
 	NODE_VERTEX_SHADER,
 	patchRevealLineShader,
 } from './shaders';
-import { fallbackColorFn } from './palette';
+import { NEUTRAL } from './palette';
 import type { NodeColorFn } from './palette';
 import { buildFieldStars, buildStarfield, createStarDiscTexture, disposeStarfield, fieldStarSize, Twinkler } from './starfield';
 import { FormLayer, type FormPalette } from './FormLayer';
+import { routeBetween } from '../layout/forms/routes';
 import type { GraphDisplayTransform } from './graphTransform';
 import { fillLinkPositions, fillRevealLinkAttributes, segsFor } from './linkCurves';
 
@@ -122,6 +124,7 @@ export class AggregateRenderer {
 	private hoverGeometry: BufferGeometry | null = null;
 	private hoverMaterial: LineBasicMaterial | null = null;
 	private hoverLinks: ({ source: number; target: number } | undefined)[] = [];
+	private sky = new Group();
 	private starfield: Group;
 	private twinkler: Twinkler;
 	private starfieldEnabled = true;
@@ -178,7 +181,7 @@ export class AggregateRenderer {
 	private dimTarget: Float32Array = new Float32Array(0);
 	private dimAnimating = false;
 
-	private colorFn: NodeColorFn = fallbackColorFn;
+	private colorFn: NodeColorFn = () => NEUTRAL;
 	private tokens: VisualTokens = DEEP_SPACE;
 	private tierBloomAllowed = true;
 	private lastW = 2;
@@ -216,7 +219,8 @@ export class AggregateRenderer {
 		const sf = buildStarfield(Math.max(graphRadiusEstimate * 6.5, 1600));
 		this.starfield = sf.group;
 		this.twinkler = sf.twinkler;
-		this.scene.add(this.starfield);
+		this.scene.add(this.sky);
+		this.sky.add(this.starfield);
 
 		this.renderPass = new RenderPass(this.scene, this.camera);
 		this.bloomPass = new UnrealBloomPass(
@@ -286,6 +290,7 @@ export class AggregateRenderer {
 	}
 
 	setData(data: GraphData, positions: Float32Array): void {
+		this.motion = null;
 		this.resetRevealState();
 		this.data = data;
 		this.positions = positions;
@@ -339,6 +344,7 @@ export class AggregateRenderer {
 				uDiskR: { value: this.tier.nodeHalo ? 0.5 / HALO_SPRITE_SCALE : 0.5 },
 				uHalo: { value: 0 },
 				uHubGlow: { value: 0 },
+				uGain: { value: 1 },
 				uNodeStyle: { value: 0 },
 				uTime: this.timeUniform,
 				uDepth: this.depthUniforms.amount,
@@ -382,7 +388,7 @@ export class AggregateRenderer {
 		this.graphRadiusEstimate = radius;
 		this.rebuildStarfield(this.tier.starScale);
 		if (this.nebula) {
-			this.scene.remove(this.nebula.object);
+			this.sky.remove(this.nebula.object);
 			this.nebula.dispose();
 			this.nebula = null;
 		}
@@ -396,13 +402,13 @@ export class AggregateRenderer {
 		const { visible, rotation } = this.starfield;
 		const angle = rotation.y;
 		disposeStarfield(this.starfield);
-		this.scene.remove(this.starfield);
+		this.sky.remove(this.starfield);
 		const sf = buildStarfield(Math.max(this.graphRadiusEstimate * 6.5, 1600), scale);
 		this.starfield = sf.group;
 		this.twinkler = sf.twinkler;
 		this.starfield.visible = visible;
 		this.starfield.rotation.y = angle;
-		this.scene.add(this.starfield);
+		this.sky.add(this.starfield);
 	}
 
 	private disposeMotes(): void {
@@ -411,7 +417,7 @@ export class AggregateRenderer {
 		const mat = this.motes.material as PointsMaterial;
 		mat.map?.dispose();
 		mat.dispose();
-		this.scene.remove(this.motes);
+		this.sky.remove(this.motes);
 		this.motes = null;
 	}
 
@@ -430,6 +436,8 @@ export class AggregateRenderer {
 		u['uMaxPoint']!.value = 110 * pr;
 		u['uMinPoint']!.value = 1.5 * pr;
 		u['uLightMode']!.value = this.tokens.lightMode ? 1 : 0;
+		const b = this.brightness;
+		u['uGain']!.value = (this.tokens.lightMode ? 1 : b < 1 ? 0.55 + 0.45 * b : 1 + 0.25 * (b - 1)) * (1 - 0.4 * this.quiet) * (0.55 + 0.45 * this.arrived); // notes stay readable however dark the rest
 	}
 
 	/** 链接层几何按当前 K（曲率/档位）分配；曲率 0↔>0 或档位变化时重建（毫秒级一次性） */
@@ -898,6 +906,15 @@ export class AggregateRenderer {
 		if (!this.nodeGeometry || !this.linkGeometry) return;
 		if (this.reveal) return; // 本轮目标快照不可变；结束时会一次性追上 Worker 最新坐标
 		this.fitPositions();
+		if (this.motion) {
+			this.motion.target.set(this.renderPositions);
+			this.motion.place(this.motion.u, this.motion.target, this.renderPositions);
+		}
+		this.pushPositions();
+	}
+
+	private pushPositions(): void {
+		if (!this.nodeGeometry || !this.linkGeometry) return;
 		const nodeAttr = this.nodeGeometry.getAttribute('position') as BufferAttribute;
 		this.nodeTargetPositions.set(this.renderPositions);
 		nodeAttr.needsUpdate = true;
@@ -909,6 +926,76 @@ export class AggregateRenderer {
 		this.updateHoverPositions();
 		this.updateGhostPositions();
 		this.syncPinHalo();
+	}
+
+	// ---------- notes in flight (openings and previews) ----------
+
+	private motion: { target: Float32Array; place: (u: number, target: Float32Array, out: Float32Array) => void; u: number; seconds: number; threads: number; onThreads?: () => void } | null = null;
+
+	/**
+	 * Move the notes on screen to the places they already have in the layout.
+	 * `threads` = moment (0..1) from which a form may start to draw its threads.
+	 */
+	startMotion(seconds: number, place: (u: number, target: Float32Array, out: Float32Array) => void, onThreads?: () => void): void {
+		this.resetRevealState();
+		this.motion = null;
+		this.updatePositions();
+		this.motion = { target: this.renderPositions.slice(), place, u: 0, seconds: this.reducedMotion ? 0.01 : seconds, threads: 0.55, ...(onThreads ? { onThreads } : {}) };
+		this.stepMotion(0);
+	}
+
+	private stepMotion(deltaS: number): void {
+		const m = this.motion;
+		if (!m) return;
+		m.u = Math.min(m.u + deltaS / m.seconds, 1);
+		m.place(m.u, m.target, this.renderPositions);
+		if (m.u >= m.threads && m.onThreads) {
+			const draw = m.onThreads;
+			delete m.onThreads;
+			const now = this.renderPositions.slice();
+			this.renderPositions.set(m.target); // threads are drawn to where the notes will be
+			draw();
+			this.renderPositions.set(now);
+		}
+		if (m.u >= 1) this.motion = null;
+		this.pushPositions();
+		this.syncLinkOpacity();
+		this.syncNodeLook();
+	}
+
+	/** Take the places from another buffer (previews have their own). */
+	usePositions(positions: Float32Array): void {
+		this.positions = positions;
+		this.stopMotion();
+		this.updatePositions();
+	}
+
+	/** Where a note belongs, also while it is still flying in. */
+	restPosition(i: number, out: Vector3): Vector3 {
+		const p = this.motion?.target ?? this.renderPositions;
+		return out.set(p[i * 3] ?? 0, p[i * 3 + 1] ?? 0, p[i * 3 + 2] ?? 0);
+	}
+
+	/** Places on screen right now (a copy). */
+	shownPositions(): Float32Array {
+		return this.renderPositions.slice();
+	}
+
+	get inMotion(): boolean {
+		return this.motion !== null;
+	}
+
+	stopMotion(): void {
+		if (!this.motion) return;
+		this.motion = null;
+		this.updatePositions();
+		this.syncLinkOpacity();
+		this.syncNodeLook();
+	}
+
+	/** 0..1: how much of the links and the glow is there while notes fly in. */
+	private get arrived(): number {
+		return this.motion ? Math.min(Math.max((this.motion.u - 0.45) / 0.5, 0), 1) : 1;
 	}
 
 	// ---------- 聚焦与选中高亮 ----------
@@ -1097,7 +1184,7 @@ export class AggregateRenderer {
 	}
 
 	private effectiveLinkOpacity(): number {
-		const base = Math.min(this.baseLinkOpacity * (1 + 2.2 * this.linkFocus) * this.tokens.linkOpacityScale * this.lineBoost, 1);
+		const base = Math.min(this.baseLinkOpacity * this.brightness * (1 + 2.2 * this.linkFocus) * this.tokens.linkOpacityScale * this.lineBoost, 1) * (1 - 0.55 * this.quiet) * this.arrived;
 		return this.focusActive ? base * 0.25 : base;
 	}
 
@@ -1151,7 +1238,7 @@ export class AggregateRenderer {
 			this.nebula.setQuality(this.tierStarScale);
 			this.nebula.setPixelScale(this.pixelScale, 1600 * this.renderer.getPixelRatio());
 			this.nebula.bake(this.nebulaTintA, this.nebulaTintB);
-			this.scene.add(this.nebula.object);
+			this.sky.add(this.nebula.object);
 		}
 		this.nebula?.setIntensity(nebulaV);
 		// 空间浮星：密度/档位变化才重建（≤1200 点，毫秒级）
@@ -1229,7 +1316,7 @@ export class AggregateRenderer {
 		});
 		this.motes = new Points(geo, mat);
 		this.motes.renderOrder = -1;
-		this.scene.add(this.motes);
+		this.sky.add(this.motes);
 	}
 
 	// ---------- 渲染循环 ----------
@@ -1250,6 +1337,8 @@ export class AggregateRenderer {
 			this.form.object.visible = this.form.visible && !this.reveal;
 			this.form.advance(animationDeltaS, this.reducedMotion);
 		}
+		this.stepMotion(animationDeltaS);
+		this.stepQuiet(animationDeltaS);
 		if (this.dimAnimating) this.stepDim(deltaS);
 		if (this.reveal) this.stepReveal(animationDeltaS);
 		if (this.hoverSegments) this.hoverSegments.visible = !this.reveal && this.hoverLinks.length > 0;
@@ -1260,7 +1349,7 @@ export class AggregateRenderer {
 
 	/** Something on screen changes by itself this frame (reveal, focus fade). */
 	get animating(): boolean {
-		return this.reveal !== null || this.dimAnimating || !!this.form?.animating;
+		return this.reveal !== null || this.motion !== null || this.dimAnimating || (this.quiet > 0 && !this.signals) || !!this.form?.animating;
 	}
 
 	/** Only background motion is visible: sky rotation/twinkle, nebula, field-star or mote drift. */
@@ -1291,7 +1380,7 @@ export class AggregateRenderer {
 	// ---------- 参数 ----------
 
 	setBloomParams(p: { strength: number; radius: number; threshold: number }): void {
-		this.bloomPass.strength = p.strength;
+		this.bloomPass.strength = p.strength * this.brightness;
 		this.bloomPass.radius = p.radius;
 		this.bloomPass.threshold = p.threshold;
 		this.bloomPass.enabled = this.tokens.bloomEnabled && this.tierBloomAllowed && p.strength > 0.001;
@@ -1303,7 +1392,7 @@ export class AggregateRenderer {
 	}
 
 	setBloomStrength(v: number): void {
-		this.bloomPass.strength = v;
+		this.bloomPass.strength = v * this.brightness;
 		const enabled = this.tokens.bloomEnabled && this.tierBloomAllowed && v > 0.001;
 		if (enabled === this.bloomPass.enabled) return;
 		this.bloomPass.enabled = enabled;
@@ -1405,11 +1494,27 @@ export class AggregateRenderer {
 
 	setFormLook(strength: number, speed: number): void {
 		this.formStrength = strength;
-		this.form?.setStrength(strength * this.lineBoost);
+		this.form?.setStrength(strength * this.lineBoost * this.brightness);
 		this.form?.setSpeed(speed);
 		this.formSpeed = speed;
 	}
 
+	/** Overall light: threads, links, glow and the notes themselves. */
+	setBrightness(v: number): void {
+		const bloom = this.bloomPass.strength / this.brightness;
+		this.brightness = v;
+		this.bloomPass.strength = bloom * v;
+		this.form?.setStrength(this.formStrength * this.lineBoost * v);
+		this.syncLinkOpacity();
+		this.syncNodeLook();
+	}
+
+	/** The sky turns along with the camera, so only the picture seems to turn. */
+	setSkyTurn(turn: Quaternion): void {
+		this.sky.quaternion.copy(turn);
+	}
+
+	private brightness = 1;
 	private formStrength = 0.9;
 	private formSpeed = 1;
 
@@ -1417,7 +1522,7 @@ export class AggregateRenderer {
 	topicShares: () => FormPalette['shares'] = () => [];
 
 	private formPalette(): FormPalette {
-		this.form?.setStrength(this.formStrength * this.lineBoost);
+		this.form?.setStrength(this.formStrength * this.lineBoost * this.brightness);
 		this.form?.setSpeed(this.formSpeed);
 		const none = new Color('#7a87a8');
 		return { shares: this.topicShares(), light: this.tokens.lightMode, color: (i) => (this.data.nodes[i] ? this.colorFn(this.data.nodes[i]) : none) };
@@ -1457,7 +1562,7 @@ export class AggregateRenderer {
 		if (u) u.value = this.pixelScale;
 		this.pinHalo?.setPixelScale(this.pixelScale);
 		this.form?.setPixelScale(this.pixelScale, this.renderer.getPixelRatio());
-		this.form?.setStrength(this.formStrength * this.lineBoost);
+		this.form?.setStrength(this.formStrength * this.lineBoost * this.brightness);
 		this.clouds?.setPixelScale(this.pixelScale, 300 * this.renderer.getPixelRatio());
 		this.nebula?.setPixelScale(this.pixelScale, 1600 * this.renderer.getPixelRatio());
 		this.syncNodeLook();
@@ -1530,6 +1635,51 @@ export class AggregateRenderer {
 	removeObject(obj: Object3D): void {
 		this.scene.remove(obj);
 	}
+
+	/** Layout coordinates → the ones on screen. */
+	private shown(path: Float32Array | null | undefined): Float32Array | null {
+		if (!path?.length || !this.form?.visible) return null;
+		const { center, scale } = this.fit;
+		return path.map((v, i) => (v - center[i % 3]!) * scale);
+	}
+
+	/** Way of a signal along the threads of the open form. */
+	signalRoute(from: number, to: number): Float32Array | null {
+		const { sculpture, clusters } = this.data;
+		return sculpture && clusters ? this.shown(routeBetween(sculpture, clusters, from, to)) : null;
+	}
+
+	/** Signature line of the topic a note belongs to. */
+	topicLine(node: number): Float32Array | null {
+		const { sculpture, clusters } = this.data;
+		return this.shown(sculpture?.accents[clusters?.cluster[node] ?? -1]);
+	}
+
+	/** Middle and axis of the open form. */
+	formAxis(): { centre: Vector3; axis: Vector3 } {
+		const { center, scale } = this.fit;
+		const clusters = this.data.clusters;
+		const centre = clusters ? this.nodePosition(clusters.hubs[0]!, new Vector3()) : new Vector3(-center[0] * scale, -center[1] * scale, -center[2] * scale);
+		return { centre, axis: new Vector3(...(this.data.sculpture?.axis ?? [0, 1, 0])) };
+	}
+
+	/** An agent is at work: notes, links and threads step back a little so that the signal leads the eye. */
+	setSignals(on: boolean): void {
+		this.form?.setSignals(on);
+		this.signals = on;
+	}
+
+	private stepQuiet(deltaS: number): void {
+		const to = this.signals && !this.tokens.lightMode ? 1 : 0;
+		if (this.quiet === to) return;
+		const next = this.quiet + (to - this.quiet) * Math.min(deltaS * 5, 1);
+		this.quiet = Math.abs(next - to) < 0.01 ? to : next;
+		this.syncNodeLook();
+		this.syncLinkOpacity();
+	}
+
+	private signals = false;
+	private quiet = 0;
 
 	/** Link curvature slider value (0..1) as currently rendered. */
 	get linkCurvatureAmount(): number {
@@ -1606,11 +1756,11 @@ export class AggregateRenderer {
 		this.form?.dispose();
 		this.disposeGraphObjects();
 		disposeStarfield(this.starfield);
-		this.scene.remove(this.starfield);
+		this.sky.remove(this.starfield);
 		this.disposeFieldStars();
 		if (this.nebula) {
 			this.nebula.dispose();
-			this.scene.remove(this.nebula.object);
+			this.sky.remove(this.nebula.object);
 			this.nebula = null;
 		}
 		if (this.clouds) {

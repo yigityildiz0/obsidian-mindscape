@@ -17,3 +17,18 @@ export function selectGraphFiles<T extends FileWithExtension>(files: readonly T[
 export function isMarkdownFile(file: FileWithExtension): boolean {
 	return file.extension.toLowerCase() === 'md';
 }
+
+const BIRTH_KEYS = ['created', 'date', 'created_at', 'date created', 'creation date'];
+
+/** The note's own date when it has a readable one (and it is not in the future), else the file's. */
+export function noteBirth(frontmatter: Record<string, unknown> | undefined, ctime: number): number {
+	const file = Number.isFinite(ctime) && ctime > 0 ? ctime : 0;
+	if (!frontmatter) return file;
+	for (const key of BIRTH_KEYS) {
+		const raw = frontmatter[key];
+		if (typeof raw !== 'string' && typeof raw !== 'number') continue;
+		const at = typeof raw === 'number' ? (raw > 1e11 ? raw : NaN) : Date.parse(raw);
+		if (Number.isFinite(at) && at > 0 && at < Date.now() + 86_400_000) return at;
+	}
+	return file;
+}

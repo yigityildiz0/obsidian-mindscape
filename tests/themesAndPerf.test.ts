@@ -28,7 +28,7 @@ describe('4 global theme modes', () => {
 		expect(s.themeTint).toBe('#aabbcc');
 		expect(s.cruiseMode).toBe('diagonal');
 		expect(s.cruiseSpeed).toBe(3.5);
-		const bad = mergeSettings({ themeMode: 'neon', themeTint: 'not-a-hex', cruiseMode: 'spin', cruiseSpeed: 99 });
+		const bad = mergeSettings({ themeMode: 'neon', themeTint: 'not-a-hex', cruiseMode: 'somersault', cruiseSpeed: 99 });
 		expect(bad.themeMode).toBe(DEFAULT_SETTINGS.themeMode);
 		expect(bad.themeTint).toBe(DEFAULT_SETTINGS.themeTint);
 		expect(bad.cruiseMode).toBe(DEFAULT_SETTINGS.cruiseMode);

@@ -139,7 +139,7 @@ export class GalaxyView extends ItemView {
 			this.pulseApi = api;
 			if (api) {
 				try {
-					this.releaseNative = api.claimNative(VIEW_TYPE_MINDSCAPE);
+					this.releaseNative = api.claimNative(VIEW_TYPE_MINDSCAPE, { look: () => this.controller?.lookId() ?? '' });
 				} catch (err) {
 					console.error('Mindscape: Agent Pulse claimNative failed', err);
 				}

@@ -160,6 +160,15 @@ export default class MindscapePlugin extends Plugin {
 			},
 		});
 
+		const quick: [string, Parameters<typeof t>[0], (c: import('./view/GraphController').GraphController) => void][] = [
+			['replay-opening', 'nav.replay', (c) => c.playRevealManually()],
+			['toggle-motion', 'cmd.motion', (c) => c.toggleMotion()],
+			['next-look', 'cmd.nextLook', (c) => c.nextLook()],
+			['brighter', 'cmd.brighter', (c) => c.stepBrightness(1)],
+			['darker', 'cmd.darker', (c) => c.stepBrightness(-1)],
+		];
+		for (const [id, name, run] of quick) this.addCommand({ id, name: t(name), callback: () => void this.withController(run) });
+
 		if (!__GALAXY_DEV__) return; // 以下为开发期基准命令，商店构建剔除
 
 		this.addCommand({

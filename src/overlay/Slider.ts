@@ -1,5 +1,3 @@
-import { t } from '../i18n';
-
 export interface SliderSpec {
 	label: string;
 	min: number;
@@ -31,7 +29,7 @@ export class Slider {
 		const root = parent.createDiv({ cls: 'gx-slider' });
 
 		const head = root.createDiv({ cls: 'gx-slider-head' });
-		head.createSpan({ cls: 'gx-slider-label', text: spec.label, attr: { title: spec.label } });
+		head.createSpan({ cls: 'gx-slider-label', text: spec.label });
 		this.valueEl = head.createSpan({ cls: 'gx-slider-value' });
 
 		this.trackEl = root.createDiv({
@@ -46,7 +44,7 @@ export class Slider {
 		});
 		this.trackEl.createDiv({ cls: 'gx-slider-rail' });
 		this.fillEl = this.trackEl.createDiv({ cls: 'gx-slider-fill' });
-		this.trackEl.createDiv({ cls: 'gx-slider-notch', attr: { title: t('slider.notch', { v: this.fmt(spec.defaultValue) }) } });
+		this.trackEl.createDiv({ cls: 'gx-slider-notch' }).style.left = `${this.anchor * 100}%`;
 		this.thumbEl = this.trackEl.createDiv({ cls: 'gx-slider-thumb' });
 
 		const bounds = root.createDiv({ cls: 'gx-slider-bounds' });
@@ -63,18 +61,25 @@ export class Slider {
 		return this.spec.fmt ? this.spec.fmt(v) : v.toFixed(2);
 	}
 
-	/** 位置(0..1) → 值：默认值锚定在 0.5 */
+	/** Where the default sits on the track: the middle, or an end when the scale starts there. */
+	private get anchor(): number {
+		const { min, max, defaultValue: d } = this.spec;
+		return d <= min ? 0 : d >= max ? 1 : 0.5;
+	}
+
 	private posToValue(p: number): number {
 		const { min, max, defaultValue: d, step } = this.spec;
-		const raw = p <= 0.5 ? min + (d - min) * (p / 0.5) : d + (max - d) * ((p - 0.5) / 0.5);
+		const a = this.anchor;
+		const raw = p <= a && a > 0 ? min + ((d - min) * p) / a : d + ((max - d) * (p - a)) / Math.max(1 - a, 1e-9);
 		const stepped = Math.round(raw / step) * step;
 		return Math.min(Math.max(stepped, min), max);
 	}
 
 	private valueToPos(v: number): number {
 		const { min, max, defaultValue: d } = this.spec;
-		if (v <= d) return d === min ? 0 : (0.5 * (v - min)) / (d - min);
-		return max === d ? 1 : 0.5 + (0.5 * (v - d)) / (max - d);
+		const a = this.anchor;
+		if (v <= d) return d === min ? 0 : (a * (v - min)) / (d - min);
+		return max === d ? 1 : a + ((1 - a) * (v - d)) / (max - d);
 	}
 
 	/** All user input converges here so visual and accessible state stay in sync. */
@@ -142,8 +147,8 @@ export class Slider {
 		const v = this.spec.get();
 		const p = this.valueToPos(v);
 		this.thumbEl.style.left = `${(p * 100).toFixed(2)}%`;
-		const from = Math.min(p, 0.5);
-		const width = Math.abs(p - 0.5);
+		const from = Math.min(p, this.anchor);
+		const width = Math.abs(p - this.anchor);
 		this.fillEl.style.left = `${(from * 100).toFixed(2)}%`;
 		this.fillEl.style.width = `${(width * 100).toFixed(2)}%`;
 		this.valueEl.setText(this.fmt(v));

@@ -8,7 +8,7 @@ import type { Adjacency } from './Adjacency';
 import { seedPosition, seedRadius } from './seed';
 import { readGhostEdges } from '../settings/ghostEdgeImport';
 import type { GhostEdgeRecord } from '../settings/ghostEdgeImport';
-import { isMarkdownFile, selectGraphFiles } from './graphFiles';
+import { isMarkdownFile, selectGraphFiles, noteBirth } from './graphFiles';
 import { CanvasLinkCache, mergeResolvedLinks, parseCanvasFileLinks } from './canvasLinks';
 import { boundedTagHubLimit } from './tagLens';
 
@@ -53,6 +53,8 @@ export class GraphStore extends Component {
 	 * 否则点灭一个文件夹会让其他 chip 的数字跟着跳。也是配色色相的分配依据。
 	 */
 	folders: { folder: string; count: number }[] = [];
+	/** A note or folder changed its name or place (called before the rebuild). */
+	onRenamed: ((from: string, to: string, folder: boolean) => void) | null = null;
 	private nodeCap: number | null = null;
 	private linkCap: number | null = null;
 	private onChanged: ((kind: GraphChange) => void) | null = null;
@@ -129,6 +131,7 @@ export class GraphStore extends Component {
 			if (isCanvasFile(file)) markCanvasDirty(file.path);
 		}));
 		this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+			this.onRenamed?.(oldPath, file.path, file instanceof TFolder);
 			if (file instanceof TFolder) {
 				this.canvasLinks.renameTree(oldPath, file.path);
 				const canvases = this.app.vault.getFiles().filter((child) => isCanvasFile(child) && isPathInside(child.path, file.path));
@@ -304,6 +307,18 @@ export class GraphStore extends Component {
 		this.rebuild(true);
 	}
 
+	/** Tags of a note as Obsidian knows them; [] for anything else. */
+	tagsOf(path: string): string[] {
+		const f = this.app.vault.getFileByPath(path);
+		const cache = f && isMarkdownFile(f) ? this.app.metadataCache.getFileCache(f) : null;
+		return cache ? (getAllTags(cache) ?? []) : [];
+	}
+
+	/** Fewer notes than the vault has: what is seen now must not be remembered as its shape. */
+	isPartial(): boolean {
+		return this.isFiltered() || (this.nodeCap !== null && this.data.nodes.length >= this.nodeCap);
+	}
+
 	isFiltered(): boolean {
 		return isFilterActive(this.filter);
 	}
@@ -360,10 +375,11 @@ export class GraphStore extends Component {
 		// TFile 自带 path/basename，结构上就满足 FilterableRecord —— 先过滤再 map，
 		// 被滤掉的笔记既不付 getFileCache 的钱，也不进对象分配
 		const files = applyFilter(all, this.filter).map((f) => {
-			const rec: { path: string; basename: string; size: number; tags?: string[] } = {
+			const rec: { path: string; basename: string; size: number; born: number; tags?: string[] } = {
 				path: f.path,
 				basename: f.basename,
 				size: f.stat.size,
+				born: noteBirth(isMarkdownFile(f) ? this.app.metadataCache.getFileCache(f)?.frontmatter : undefined, f.stat.ctime),
 			};
 			if (withTags && isMarkdownFile(f)) {
 				const cache = this.app.metadataCache.getFileCache(f);

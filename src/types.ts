@@ -9,6 +9,8 @@ export interface GraphNode {
 	/** 笔记的 metadata 标签；标签 hub 自身只含它代表的一个标签。 */
 	tags: string[];
 	unresolved: boolean;
+	/** When the note came into being (ms): its own date if it carries one, else the file's. 0 = unknown. */
+	born?: number;
 	tag: boolean; // true=有界标签 hub（非文件），与 unresolved 并列的判别位
 }
 

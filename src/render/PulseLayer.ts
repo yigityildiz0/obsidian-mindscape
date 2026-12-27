@@ -12,7 +12,8 @@ import {
 	Vector3,
 } from 'three';
 import type { Object3D } from 'three';
-import type { PulseStyle } from '../integrations/agentPulse';
+import { SIGNATURES, type PulseStyle, type Signature } from '../integrations/agentPulse';
+import { alongPath, lengths } from '../layout/forms/routes';
 import { arcPoint, CURVE_BOW } from './linkCurves';
 
 /**
@@ -31,6 +32,14 @@ export interface PulseHost {
 	linkCurvature(): number;
 	/** Physical pixels per world unit at distance 1 (same scale the node shader uses). */
 	pixelScale(): number;
+	/** Way along the threads of the open form (x,y,z …), null = follow the link. */
+	route?(from: number, to: number): Float32Array | null;
+	/** Signature line of the note's topic (its arc, coast, petal edge …). */
+	accent?(node: number): Float32Array | null;
+	/** World size that looks the same from any distance: signals must be found from afar too. */
+	unit?(): number;
+	/** Axis the open form turns around, through its middle. */
+	axis?(): { centre: Vector3; axis: Vector3 };
 }
 
 export interface PulseInput {
@@ -43,7 +52,7 @@ export interface PulseInput {
 	style: PulseStyle;
 }
 
-type EffectKind = 'halo' | 'ring' | 'comet' | 'jump' | 'flash' | 'lock' | 'beam' | 'spark' | 'orbit';
+type EffectKind = 'halo' | 'ring' | 'comet' | 'jump' | 'flash' | 'lock' | 'beam' | 'spark' | 'orbit' | Signature;
 
 interface Effect {
 	kind: EffectKind;
@@ -55,6 +64,9 @@ interface Effect {
 	intensity: number;
 	still: boolean;
 	inward: boolean;
+	path: Float32Array | null;
+	run: Float32Array | null;
+	accent: Float32Array | null;
 }
 
 interface Lane {
@@ -77,8 +89,8 @@ const SPARKS = 18;
 const BEAM_GLOWS = 16;
 const MOONS = 3;
 const MOON_TRAIL = 6;
-const MAX_POINTS = MAX_EFFECTS * 20 + MAX_EFFECTS; // the richest effect (orbit, sparks) + heat glows
-const MAX_SEGMENTS = MAX_EFFECTS * FLASH_SEGS + MAX_LANES * LANE_MEMORY;
+const MAX_POINTS = MAX_EFFECTS * 64; // the richest effect (orbit, sparks) + heat glows
+const MAX_SEGMENTS = MAX_EFFECTS * 64 + MAX_LANES * LANE_MEMORY;
 
 const KIND_GLOW = 0;
 const KIND_RING = 1;
@@ -135,8 +147,15 @@ void main() {
 	#include <colorspace_fragment>
 }`;
 
+const UP = new Vector3(0, 1, 0);
+const GOLDEN = 2.399963;
+
 function easeOut(t: number): number {
 	return 1 - (1 - t) * (1 - t);
+}
+
+function easeInOut(t: number): number {
+	return t * t * (3 - 2 * t);
 }
 
 function clamp01(v: number): number {
@@ -170,6 +189,11 @@ export class PulseLayer {
 	private a = new Vector3();
 	private b = new Vector3();
 	private q = { x: 0, y: 0, z: 0 };
+	private p2 = { x: 0, y: 0, z: 0 };
+	private side = new Vector3();
+	private lift = new Vector3();
+	private white = new Color('#ffffff');
+	private tint = new Color();
 
 	constructor(private host: PulseHost) {
 		this.pointGeo = new BufferGeometry();
@@ -265,6 +289,10 @@ export class PulseLayer {
 			return;
 		}
 		const name = style.name;
+		if ((SIGNATURES as readonly string[]).includes(name)) {
+			this.add(name as Signature, node, prev >= 0 ? prev : node, color, dur * 1.25, I, false, input.writes === true);
+			return;
+		}
 		const hasPrev = prev >= 0 && prev !== node;
 		const inward = input.writes === true;
 		if (name === 'minimal' || name === 'comet' || name === 'synapse' || name === 'constellation' || name === 'beam') this.add('halo', node, node, color, dur, I, false);
@@ -320,7 +348,7 @@ export class PulseLayer {
 		// heat glows share the live-effect budget (MAX_EFFECTS in total)
 		let recycled: Effect | undefined;
 		while (this.effects.length > 0 && this.effects.length >= MAX_EFFECTS - this.heat.size) recycled = this.effects.shift();
-		const e: Effect = recycled ?? { kind, node, from, color, age: 0, dur, intensity, still, inward };
+		const e: Effect = recycled ?? { kind, node, from, color, age: 0, dur, intensity, still, inward, path: null, run: null, accent: null };
 		e.kind = kind;
 		e.node = node;
 		e.from = from;
@@ -330,6 +358,11 @@ export class PulseLayer {
 		e.intensity = intensity;
 		e.still = still;
 		e.inward = inward;
+		const travels = kind === 'comet' || kind === 'jump' || kind === 'beam' || kind === 'flash';
+		const signature = (SIGNATURES as readonly string[]).includes(kind);
+		e.path = (travels || signature) && from !== node ? (this.host.route?.(from, node) ?? null) : null;
+		e.run = e.path && lengths(e.path);
+		e.accent = signature ? (this.host.accent?.(node) ?? null) : null;
 		this.effects.push(e);
 	}
 
@@ -392,7 +425,8 @@ export class PulseLayer {
 	private draw(e: Effect, bow: number): void {
 		const t = e.age / e.dur;
 		const I = e.intensity;
-		const r = this.host.nodeRadius(e.node);
+		const unit = this.host.unit?.() ?? 0;
+		const r = Math.max(this.host.nodeRadius(e.node), unit * 0.75);
 		const fadeIn = clamp01(t / 0.08);
 		switch (e.kind) {
 			case 'halo': {
@@ -411,14 +445,15 @@ export class PulseLayer {
 				this.host.nodePosition(e.from, this.a);
 				this.host.nodePosition(e.node, this.b);
 				const travel = 0.55;
-				const u = clamp01(t / travel);
+				const u = easeInOut(clamp01(t / travel));
 				const tail = 1 - clamp01((t - travel) / (1 - travel));
 				for (let k = 0; k <= TRAIL; k++) {
 					const uk = u - k * 0.035;
 					if (uk < 0) break;
-					arcPoint(this.a.x, this.a.y, this.a.z, this.b.x, this.b.y, this.b.z, bow, uk, this.q);
+					this.along(e, bow, uk);
 					const fall = 1 - k / (TRAIL + 1);
 					this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * (k === 0 ? 3.6 : 2.2 * fall) * (0.8 + 0.2 * I), Math.min(1, I) * fall * tail, k === 0 ? KIND_GLOW : KIND_DOT);
+					if (k === 0) this.pointXYZ(this.q.x, this.q.y, this.q.z, this.white, r * 1.3, Math.min(1, I) * tail, KIND_DOT);
 				}
 				return;
 			}
@@ -430,7 +465,7 @@ export class PulseLayer {
 				for (let k = 0; k <= JUMP_DOTS; k++) {
 					const uk = k / JUMP_DOTS;
 					if (uk > reveal) break;
-					arcPoint(this.a.x, this.a.y, this.a.z, this.b.x, this.b.y, this.b.z, 0.35, uk, this.q);
+					this.along(e, 0.35, uk);
 					this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * 1.3, alpha, KIND_DOT);
 				}
 				return;
@@ -457,14 +492,14 @@ export class PulseLayer {
 				let py = 0;
 				let pz = 0;
 				for (let k = 0; k <= FLASH_SEGS; k++) {
-					arcPoint(this.a.x, this.a.y, this.a.z, this.b.x, this.b.y, this.b.z, bow, tail + ((head - tail) * k) / FLASH_SEGS, this.q);
+					this.along(e, bow, tail + ((head - tail) * k) / FLASH_SEGS);
 					if (k > 0 && head > tail) this.segment(px, py, pz, this.q.x, this.q.y, this.q.z, e.color, Math.min(1, I) * flicker);
 					px = this.q.x;
 					py = this.q.y;
 					pz = this.q.z;
 				}
 				for (let k = 0; k <= BEAM_GLOWS; k++) {
-					arcPoint(this.a.x, this.a.y, this.a.z, this.b.x, this.b.y, this.b.z, bow, tail + ((head - tail) * k) / BEAM_GLOWS, this.q);
+					this.along(e, bow, tail + ((head - tail) * k) / BEAM_GLOWS);
 					this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * (k === BEAM_GLOWS ? 4.4 : 2.4), Math.min(1, I) * (k === BEAM_GLOWS ? 0.95 : 0.3) * flicker * (1 - tail * tail), KIND_GLOW);
 				}
 				return;
@@ -509,7 +544,7 @@ export class PulseLayer {
 				let py = this.a.y;
 				let pz = this.a.z;
 				for (let k = 1; k <= FLASH_SEGS; k++) {
-					arcPoint(this.a.x, this.a.y, this.a.z, this.b.x, this.b.y, this.b.z, bow, k / FLASH_SEGS, this.q);
+					this.along(e, bow, k / FLASH_SEGS);
 					this.segment(px, py, pz, this.q.x, this.q.y, this.q.z, e.color, alpha);
 					px = this.q.x;
 					py = this.q.y;
@@ -517,6 +552,359 @@ export class PulseLayer {
 				}
 				return;
 			}
+			default:
+				this.drawSignature(e, bow, t, I, Math.max(r, unit));
+		}
+	}
+
+	/** Point of the way from the last note: along the form's threads if there are any. */
+	private along(e: Effect, bow: number, u: number): void {
+		if (e.path && e.run) alongPath(e.path, e.run, u, this.q);
+		else arcPoint(this.a.x, this.a.y, this.a.z, this.b.x, this.b.y, this.b.z, bow, u, this.q);
+	}
+
+	/** Part of the topic's own line, u0..u1, with a bright head. */
+	private trace(e: Effect, u0: number, u1: number, alpha: number, beads: number, color = e.color): void {
+		if (!e.accent || u1 <= u0 || alpha <= 0.002) return;
+		const n = e.accent.length / 3 - 1;
+		const steps = Math.min(Math.max(Math.ceil(n * (u1 - u0)), 2), 40);
+		const at = (u: number): void => {
+			const f = Math.min(u * n, n - 1e-4);
+			const i = Math.floor(f);
+			const k = f - i;
+			const p = e.accent!;
+			this.q.x = p[i * 3]! + (p[i * 3 + 3]! - p[i * 3]!) * k;
+			this.q.y = p[i * 3 + 1]! + (p[i * 3 + 4]! - p[i * 3 + 1]!) * k;
+			this.q.z = p[i * 3 + 2]! + (p[i * 3 + 5]! - p[i * 3 + 2]!) * k;
+		};
+		at(u0);
+		let [px, py, pz] = [this.q.x, this.q.y, this.q.z];
+		for (let s = 1; s <= steps; s++) {
+			at(u0 + ((u1 - u0) * s) / steps);
+			this.segment(px, py, pz, this.q.x, this.q.y, this.q.z, color, alpha);
+			[px, py, pz] = [this.q.x, this.q.y, this.q.z];
+		}
+		const r = Math.max(this.host.nodeRadius(e.node), this.host.unit?.() ?? 0);
+		const dots = beads * 3; // a line of light, not a hairline
+		for (let b = 0; b < dots; b++) {
+			at(u0 + ((u1 - u0) * (b + 0.5)) / dots);
+			this.pointXYZ(this.q.x, this.q.y, this.q.z, color, r * 2.2, alpha * 0.5, KIND_GLOW);
+		}
+	}
+
+	/** Lit part of the way, tail..head. */
+	private lit(e: Effect, bow: number, tail: number, head: number, alpha: number, beads: number, size: number): void {
+		if (head <= tail || e.from === e.node) return;
+		const steps = e.path ? 28 : FLASH_SEGS;
+		this.along(e, bow, tail);
+		let [px, py, pz] = [this.q.x, this.q.y, this.q.z];
+		for (let s = 1; s <= steps; s++) {
+			this.along(e, bow, tail + ((head - tail) * s) / steps);
+			this.segment(px, py, pz, this.q.x, this.q.y, this.q.z, e.color, (alpha * s) / steps);
+			[px, py, pz] = [this.q.x, this.q.y, this.q.z];
+		}
+		const dots = beads * 2;
+		for (let b = 1; b <= dots; b++) {
+			this.along(e, bow, tail + ((head - tail) * b) / dots);
+			this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, size * (0.5 + (0.5 * b) / dots), (alpha * 0.6 * b) / dots, KIND_GLOW);
+		}
+	}
+
+	/** White-hot head of a signal: nothing else in the scene is white, so it is always the agent. */
+	private head(color: Color, size: number, alpha: number): void {
+		this.pointXYZ(this.q.x, this.q.y, this.q.z, color, size, alpha, KIND_GLOW);
+		this.pointXYZ(this.q.x, this.q.y, this.q.z, this.white, size * 0.36, alpha, KIND_DOT);
+	}
+
+	/** The signal reached its note: one clear ring and a short flash (closing in when the note was changed). */
+	private arrival(e: Effect, since: number, r: number, I: number): void {
+		if (since <= 0 || since >= 1) return;
+		const open = e.inward ? 1 - easeOut(since) : easeOut(since);
+		this.point(this.b, e.color, r * (3 + 11 * open), Math.min(1, 0.9 * I) * (1 - since) * clamp01(since / 0.1), KIND_RING);
+		this.point(this.b, e.color, r * 6.5, Math.min(1, I) * Math.pow(1 - since, 2), KIND_GLOW);
+		this.point(this.b, this.white, r * 2, Math.min(1, I) * Math.pow(1 - since, 3), KIND_DOT);
+	}
+
+	/** Effects made for one look: they use its threads, its topic lines and its axis. */
+	private drawSignature(e: Effect, bow: number, t: number, I: number, r: number): void {
+		this.host.nodePosition(e.from, this.a);
+		this.host.nodePosition(e.node, this.b);
+		const moves = e.from !== e.node;
+		const land = moves ? 0.46 : 0.04; // when the signal reaches the note
+		const u = clamp01(t / land);
+		const since = (t - land) / (1 - land);
+		const s = clamp01(since);
+		const out = Math.min(1, I) * (1 - s);
+		const go = Math.min(1, I);
+		switch (e.kind) {
+			case 'relay': {
+				// saltatory: it leaps from station to station, each flares up and dies away
+				if (moves) {
+					const stations = 7;
+					const hop = easeInOut((u * stations) % 1);
+					const at = Math.min((Math.floor(u * stations) + hop) / stations, 1);
+					for (let k = 1; k < stations; k++) {
+						const age = u * stations - k + Math.max(since, 0) * 4;
+						if (age < 0) break;
+						this.along(e, bow, k / stations);
+						this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * (3 + age * 0.7), go * Math.exp(-age * 0.8), KIND_GLOW);
+						this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * (2 + age * 2.2), go * 0.6 * Math.exp(-age * 1.1), KIND_RING);
+					}
+					if (u < 1) {
+						this.lit(e, bow, Math.max(at - 0.12, 0), at, go, 0, 0);
+						this.along(e, bow, at);
+						this.head(e.color, r * 4.2, go);
+					}
+				}
+				this.trace(e, 0, clamp01(s * 2.4), out * 0.9, 6);
+				break;
+			}
+			case 'current': {
+				// a shoal of lights drifts along the body, then the whole branch glows from its root
+				for (let k = 0; k < 16 && moves; k++) {
+					const own = clamp01(u * 1.35 - (k / 16) * 0.35);
+					if (own <= 0 || s > 0.35) continue;
+					this.along(e, bow, easeInOut(own));
+					const wide = r * 1.6 * Math.sin(Math.PI * own);
+					this.q.y += Math.sin(k * 2.4 + e.age * 3) * wide;
+					this.q.z += Math.cos(k * 1.7 + e.age * 2.6) * wide;
+					if (k === 0) this.head(e.color, r * 4, go * (1 - s));
+					else this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * (2.2 - k * 0.07), go * (1 - k / 20), KIND_DOT);
+				}
+				this.trace(e, 0, easeOut(clamp01(s * 1.8)), out, 9);
+				break;
+			}
+			case 'charge': {
+				// the spoke fires, the arc of the topic fills from both ends and discharges
+				const tail = clamp01(u * 1.6 - 0.6);
+				if (moves && s === 0) {
+					this.lit(e, bow, tail, easeOut(u), go, 8, r * 3.2);
+					this.along(e, bow, easeOut(u));
+					this.head(e.color, r * 4.6, go);
+				}
+				const fill = easeInOut(clamp01(s * 2.2));
+				const drain = Math.min(1, I) * (s < 0.5 ? 1 : 1 - (s - 0.5) * 2) * (s > 0 ? 1 : 0);
+				this.trace(e, 0, fill * 0.5, drain, 6);
+				this.trace(e, 1 - fill * 0.5, 1, drain, 6);
+				if (s > 0.42) this.arrival(e, (s - 0.42) / 0.5, r * 1.3, I);
+				break;
+			}
+			case 'sweep': {
+				// a bearing from the middle swings onto the note and holds it
+				const about = this.host.axis?.();
+				const c = about?.centre ?? this.a;
+				const settle = easeOut(clamp01(t / 0.4));
+				this.side.copy(this.b).sub(c);
+				for (let k = 0; k < 7; k++) {
+					const angle = (1 - settle) * (e.inward ? 1.5 : -1.5) + k * (e.inward ? 0.055 : -0.055) * (1 - settle * 0.8);
+					this.lift.copy(this.side).applyAxisAngle(about?.axis ?? UP, angle);
+					this.segment(c.x, c.y, c.z, c.x + this.lift.x, c.y + this.lift.y, c.z + this.lift.z, e.color, go * (1 - k / 7) * (1 - Math.pow(t, 3)) * (k === 0 ? 1 : 0.4));
+				}
+				if (t > 0.3) {
+					const hold = clamp01((t - 0.3) / 0.7);
+					this.point(this.b, e.color, r * (9 - 4 * easeOut(clamp01(hold * 3))), go * (1 - Math.pow(hold, 3)), KIND_LOCK);
+					this.trace(e, 0, clamp01(hold * 2), go * (1 - hold), 0);
+				}
+				if (moves && s === 0) {
+					this.along(e, bow, easeInOut(u));
+					this.head(e.color, r * 3.4, go);
+				}
+				break;
+			}
+			case 'drop': {
+				// a drop falls, flat rings run over the water
+				const fall = clamp01(t / 0.22);
+				if (fall < 1) {
+					this.q.x = this.b.x;
+					this.q.y = this.b.y + r * 26 * (1 - fall * fall);
+					this.q.z = this.b.z;
+					this.head(e.color, r * 3.6, go);
+					this.segment(this.q.x, this.q.y, this.q.z, this.q.x, this.q.y + r * 7, this.q.z, e.color, go * 0.7);
+				}
+				for (let k = 0; k < 3; k++) {
+					const w = clamp01((t - 0.2 - k * 0.12) / (0.8 - k * 0.12));
+					if (w <= 0) continue;
+					this.flatRing(this.b, UP, r * (3 + 30 * (e.inward ? 1 - easeOut(w) : easeOut(w))), e.color, go * (1 - w) * (1 - k * 0.25), 20);
+				}
+				if (moves && t > 0.2) this.lit(e, bow, clamp01((t - 0.5) / 0.4), clamp01((t - 0.2) / 0.35), go * 0.8 * (1 - s), 5, r * 2.4);
+				break;
+			}
+			case 'veil': {
+				// light runs along the hem of the sheet and rains down on it
+				const run = easeInOut(clamp01(t / 0.7));
+				this.trace(e, clamp01(run - 0.35), run, go * (1 - Math.pow(t, 4)), 7);
+				for (let k = 0; k < 14; k++) {
+					const drop = (t * 1.6 + k * 0.618) % 1;
+					const wide = ((k * 0.618) % 1) * 2 - 1;
+					this.pointXYZ(this.b.x + wide * r * 6, this.b.y + r * 13 * (e.inward ? drop - 0.5 : 0.5 - drop), this.b.z + Math.sin(k * 4.1) * r * 3, e.color, r * 1.5, go * Math.sin(Math.PI * drop) * (1 - t), KIND_DOT);
+				}
+				if (moves && s === 0) {
+					this.lit(e, bow, clamp01(u * 1.4 - 0.4), u, go * 0.8, 6, r * 2.6);
+					this.along(e, bow, u);
+					this.head(e.color, r * 3.6, go);
+				}
+				break;
+			}
+			case 'pollen': {
+				// the edge of the petal lights up on both sides, pollen rises from the note
+				const run = easeOut(clamp01(t / 0.6));
+				this.trace(e, 0, run * 0.5, go * (1 - t), 5);
+				this.trace(e, 1 - run * 0.5, 1, go * (1 - t), 5);
+				for (let k = 0; k < 18; k++) {
+					const own = clamp01(s * 1.4 - (k / 18) * 0.4);
+					if (own <= 0) continue;
+					const w = k * GOLDEN + own * 2.4;
+					const wide = r * (1.5 + 6 * (e.inward ? 1 - own : own));
+					this.pointXYZ(this.b.x + Math.cos(w) * wide, this.b.y + r * 13 * (e.inward ? 1 - own : own) * (0.6 + 0.4 * Math.sin(k * 3.3)), this.b.z + Math.sin(w) * wide, e.color, r * 1.6 * (1 - own * 0.5), go * Math.sin(Math.PI * Math.min(own + 0.12, 1)), KIND_DOT);
+				}
+				if (moves && s === 0) {
+					this.along(e, bow, easeInOut(u));
+					this.head(e.color, r * 3.8, go);
+				}
+				break;
+			}
+			case 'packet': {
+				// evenly spaced packets on the trace; the chip blinks when they arrive
+				for (let k = 0; k < 6 && moves; k++) {
+					const own = u * 1.45 - k * 0.09;
+					if (own <= 0 || own >= 1) continue;
+					this.along(e, bow, own);
+					this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * 2.6, go, KIND_LOCK);
+					if (k === 0) this.head(e.color, r * 3.4, go);
+					else this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * 1.7, go * 0.9, KIND_DOT);
+				}
+				if (moves && s === 0) this.lit(e, bow, 0, clamp01(u * 1.45), go * 0.35, 0, 0);
+				const blink = s > 0 && Math.floor(s * 8) % 2 === 0 ? 1 : 0.25;
+				if (s > 0) this.trace(e, 0, 1, out * blink, 0);
+				break;
+			}
+			case 'beacon': {
+				// a beam from the light finds the island, the coast answers
+				const about = this.host.axis?.();
+				const c = about?.centre ?? this.a;
+				for (let k = -2; k <= 2; k++) {
+					this.side.copy(this.b).sub(c).applyAxisAngle(UP, (1 - easeOut(clamp01(t / 0.35))) * -1.1 + k * 0.022);
+					this.segment(c.x, c.y, c.z, c.x + this.side.x, c.y + this.side.y, c.z + this.side.z, e.color, go * (k === 0 ? 0.9 : 0.35) * (1 - clamp01((t - 0.55) / 0.35)));
+				}
+				if (moves && s === 0) {
+					this.along(e, bow, easeInOut(u));
+					this.head(e.color, r * 3.6, go);
+				}
+				if (t > 0.3) this.trace(e, 0, clamp01((t - 0.3) / 0.3), go * (1 - clamp01((t - 0.3) / 0.7)), 10);
+				break;
+			}
+			case 'pull': {
+				// caught by the whirl: lights circle the way and tighten towards its end
+				for (let k = 0; k < 18 && moves; k++) {
+					const own = clamp01(u * 1.3 - (k / 18) * 0.3);
+					if (own <= 0 || own >= 1) continue;
+					const fast = own * own * (3 - 2 * own);
+					this.along(e, bow, fast);
+					const w = own * 16 + k * 2.1;
+					const wide = r * 3.4 * (1 - own);
+					this.q.x += Math.cos(w) * wide;
+					this.q.y += Math.sin(w) * wide * 0.7;
+					this.q.z += Math.sin(w) * wide;
+					if (k === 0) this.head(e.color, r * 3.8, go);
+					else this.pointXYZ(this.q.x, this.q.y, this.q.z, e.color, r * 1.7, go * (1 - k / 22), KIND_DOT);
+				}
+				this.trace(e, clamp01(s * 1.6 - 0.5), clamp01(s * 2.4), out, 7);
+				break;
+			}
+			case 'span': {
+				// a bridge grows from both notes, meets at the top and carries the light over
+				if (moves) {
+					const build = easeOut(clamp01(t / 0.34));
+					const reach = this.side.copy(this.b).sub(this.a).length();
+					const arch = (x: number): void => {
+						this.q.x = this.a.x + (this.b.x - this.a.x) * x;
+						this.q.y = this.a.y + (this.b.y - this.a.y) * x + Math.sin(Math.PI * x) * reach * 0.6;
+						this.q.z = this.a.z + (this.b.z - this.a.z) * x;
+					};
+					const half = (x0: number, dir: number): void => {
+						arch(x0);
+						let [px, py, pz] = [this.q.x, this.q.y, this.q.z];
+						for (let k = 1; k <= 14; k++) {
+							arch(x0 + (dir * build * 0.5 * k) / 14);
+							this.segment(px, py, pz, this.q.x, this.q.y, this.q.z, e.color, go * (1 - clamp01((t - 0.75) / 0.25)));
+							[px, py, pz] = [this.q.x, this.q.y, this.q.z];
+						}
+						this.pointXYZ(px, py, pz, e.color, r * 2.6, go * (1 - s) * (build < 1 ? 1 : 0), KIND_GLOW);
+					};
+					half(0, 1);
+					half(1, -1);
+					const ride = easeInOut(clamp01((t - 0.32) / 0.4));
+					if (ride > 0 && ride < 1) {
+						arch(ride);
+						this.head(e.color, r * 4.2, go);
+					}
+				}
+				if (t > 0.7 || !moves) this.arrival(e, moves ? (t - 0.7) / 0.3 : t, r, I);
+				return;
+			}
+			case 'weave': {
+				// the thread is drawn once, and the pattern repeats it all the way round
+				const about = this.host.axis?.();
+				const copies = about ? 6 : 1;
+				const head = easeInOut(u);
+				for (let m = 0; m < copies; m++) {
+					let [px, py, pz] = [0, 0, 0];
+					const steps = 9;
+					for (let k = 0; k <= steps && moves; k++) {
+						this.along(e, bow, Math.max(head - 0.45, 0) + ((head - Math.max(head - 0.45, 0)) * k) / steps);
+						if (m > 0 && about) {
+							this.lift.set(this.q.x, this.q.y, this.q.z).sub(about.centre).applyAxisAngle(about.axis, (m * Math.PI * 2) / copies).add(about.centre);
+							[this.q.x, this.q.y, this.q.z] = [this.lift.x, this.lift.y, this.lift.z];
+						}
+						if (k > 0) this.segment(px, py, pz, this.q.x, this.q.y, this.q.z, e.color, go * (m === 0 ? 1 : 0.4) * (1 - s) * (k / steps));
+						[px, py, pz] = [this.q.x, this.q.y, this.q.z];
+					}
+					if (moves && s === 0) {
+						if (m === 0) this.head(e.color, r * 4, go);
+						else this.pointXYZ(px, py, pz, e.color, r * 2, go * 0.45, KIND_GLOW);
+					}
+				}
+				this.trace(e, 0.5 - 0.5 * easeOut(s), 0.5 + 0.5 * easeOut(s), s > 0 ? out : 0, 8);
+				break;
+			}
+			case 'refract': {
+				// one ray in, three colours out along the edges
+				if (moves && s === 0) {
+					this.lit(e, bow, clamp01(u - 0.4), u, go, 6, r * 2.8);
+					this.along(e, bow, u);
+					this.head(e.color, r * 4, go);
+				}
+				for (let k = 0; k < 3 && s > 0; k++) {
+					e.color.getHSL(this.hsl);
+					this.tint.setHSL((this.hsl.h + (k - 1) * 0.09 + 1) % 1, Math.max(this.hsl.s, 0.4), Math.max(this.hsl.l, 0.6));
+					const run = easeOut(clamp01(s * 1.5 - k * 0.12));
+					this.trace(e, clamp01(run - 0.45 + k * 0.08), run, out, 4, this.tint);
+					const w = k * 2.09 + e.node;
+					const reach = r * 14 * easeOut(s);
+					this.segment(this.b.x, this.b.y, this.b.z, this.b.x + Math.cos(w) * reach, this.b.y + (k - 1) * reach * 0.6, this.b.z + Math.sin(w) * reach, this.tint, out);
+				}
+				break;
+			}
+			default:
+				return;
+		}
+		if (e.kind !== 'charge') this.arrival(e, since, r, I);
+	}
+
+	private hsl = { h: 0, s: 0, l: 0 };
+
+	private flatRing(c: Vector3, axis: Vector3, radius: number, color: Color, alpha: number, steps: number): void {
+		this.side.set(axis.y, axis.z, axis.x).cross(axis).normalize();
+		this.lift.crossVectors(axis, this.side);
+		for (let k = 0; k <= steps; k++) {
+			const w = (k / steps) * Math.PI * 2;
+			this.p2.x = c.x + (this.side.x * Math.cos(w) + this.lift.x * Math.sin(w)) * radius;
+			this.p2.y = c.y + (this.side.y * Math.cos(w) + this.lift.y * Math.sin(w)) * radius;
+			this.p2.z = c.z + (this.side.z * Math.cos(w) + this.lift.z * Math.sin(w)) * radius;
+			if (k > 0) this.segment(this.q.x, this.q.y, this.q.z, this.p2.x, this.p2.y, this.p2.z, color, alpha);
+			this.q.x = this.p2.x;
+			this.q.y = this.p2.y;
+			this.q.z = this.p2.z;
 		}
 	}
 
@@ -546,11 +934,14 @@ export class PulseLayer {
 	}
 
 	private flush(): void {
-		for (const name of ['position', 'aColor', 'aSize', 'aAlpha', 'aKind']) {
-			(this.pointGeo.getAttribute(name) as BufferAttribute).needsUpdate = true;
-		}
-		(this.lineGeo.getAttribute('position') as BufferAttribute).needsUpdate = true;
-		(this.lineGeo.getAttribute('color') as BufferAttribute).needsUpdate = true;
+		const send = (geo: BufferGeometry, name: string, vertices: number): void => {
+			const at = geo.getAttribute(name) as BufferAttribute;
+			at.clearUpdateRanges();
+			at.addUpdateRange(0, vertices * at.itemSize);
+			at.needsUpdate = true;
+		};
+		for (const name of ['position', 'aColor', 'aSize', 'aAlpha', 'aKind']) send(this.pointGeo, name, this.pCount);
+		for (const name of ['position', 'color']) send(this.lineGeo, name, this.lCount * 2);
 		this.pointGeo.setDrawRange(0, this.pCount);
 		this.lineGeo.setDrawRange(0, this.lCount * 2);
 		this.points.visible = this.pCount > 0;

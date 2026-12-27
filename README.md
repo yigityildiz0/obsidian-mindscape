@@ -43,7 +43,7 @@ flowchart LR
   <sub>Select a note and its neighborhood lights up. All note names in the pictures are invented.</sub>
 </p>
 
-> **New in 1.6.0:** seven new looks that compose the whole vault into one picture (**Core, Nerve, Timeline, Wave, Compass, Curtains, Blossom**), a **background switch** that works in every look, looks that remember your changes, and saving, exporting and importing your own. [All changes](CHANGELOG.md)
+> **New in 1.7.0:** an own **opening animation, camera sequence and signal effect for every look**, six new looks (**Circuit, Islands, Vortex, Bridges, Mandala, Crystal**), real previews on hover, quick settings at the top of the panel, and topics that find their place on their own while your vault grows. [All changes](CHANGELOG.md)
 
 ## What it does
 
@@ -52,9 +52,9 @@ flowchart LR
 | **See the whole vault in 3D** | Notes are nodes, links are curved filaments, folders get colors. Works with Markdown notes and `.canvas` boards. |
 | **Move like in the core graph** | Left-drag pans, scroll zooms toward the cursor, right-drag orbits. A nav cluster (zoom, reset, help) sits in the corner. An orbit-first scheme is one setting away. |
 | **Four global themes** | *Soft dark* (bluish-slate glass), *OLED pure black* (`#000000`), *Light* (white), and *Tinted light* — with 5 tint swatches and a custom color picker for *Soft dark* and *Tinted light*. Applies across panel, cards, labels and every look. |
-| **Twelve looks** | From a calm *Minimal* to compositions such as *Core*, *Nerve* and *Timeline*, colored by your topics. Hover to preview, click to apply; save, export and import your own. |
+| **Eighteen looks** | From a calm *Minimal* to compositions such as *Core*, *Nerve* and *Bridges*, colored by your topics. Hover to see it, click to open it; save, export and import your own. |
 | **Watch agents work** | With Agent Pulse enabled, every file an agent reads or writes lights up. One color per agent, comets along links, rings, halos, heat. |
-| **Fly through it** | Click a node to fly there, search to jump, take the auto-tour (Wander), pick two notes for the shortest path, or use 5 auto-orbit rotation modes (`0.1×–4.0×`). |
+| **Fly through it** | Click a node to fly there, search to jump, take the auto-tour (Wander), pick two notes for the shortest path, or let one of 14 camera movements run (`0.1×–4.0×`). |
 | **Cache visibility & cleanup** | See the exact position cache size (`B`/`KB`/`MB`/`GB`) and note count in both the panel (*Advanced*) and settings, with two-click clear. |
 | **Local and private** | No network requests, no telemetry. Details in [Privacy and security](#privacy-and-security). |
 
@@ -191,39 +191,45 @@ On *Light* and *Tinted light*, glow and deep-space star/nebula layers pause auto
 
 ### Auto-orbit rotation modes
 
-Turn on **Idle cruise** (in the panel or settings) to gently orbit around your graph when you stop moving the camera. All five modes use pole-safe basis rotation with zero per-frame allocations and no extra GPU cost.
+Turn on motion with the play button at the top of the panel. When you stop moving the camera, the view starts to move on its own.
 
-| Mode | Behavior |
+| Movement | Behavior |
 |---|---|
-| **Horizontal →** (default) | Orbits smoothly to the right around the vertical axis |
-| **Horizontal ←** | Orbits smoothly to the left |
-| **Vertical ↕** | Tilts smoothly over the top and bottom without flipping at the poles |
-| **Diagonal ⤢** | Sweeps along a tilted diagonal axis |
-| **Multi-axis (auto)** | Slowly blends across axes over time for varied motion |
+| **Cinematic** (default) | A camera sequence made for the look that is open: along the time line, through the rings, over the islands |
+| **Turn in place** | The picture turns around its own axis like a wheel |
+| **Spiral, Drone flight, Crane, Dolly shot, Figure eight** | Classic camera moves that suit every look |
+| **Pendulum, Breathing** | Small, calm movements |
+| **Horizontal → / ←, Vertical ↕, Diagonal ⤢, Multi-axis** | Plain orbits, safe at the poles |
 
-Adjust **Cruise speed** from `0.1×` to `4.0×` in either the side panel or settings. Choose the **Orbit center** (*Graph center*, *Selected note*, or *Specific note* with a one-click *Use selected* button) so multi-axis or single-axis orbiting revolves around the whole graph or your chosen hub note (falling back to the graph center if hidden). Reduced motion pauses idle cruise automatically.
+Adjust the speed from `0.1×` to `4.0×`. The **orbit center** is the graph center, the selected note or a specific note. Reduced motion pauses all of it.
 
 ### Presets
 
-| Preset | Look |
-|---|---|
-| **Cortex** (new) | Two hemispheres, folders become lobes, soft glow. Adds a *Brain shape* slider |
-| **Core** (new) | Broken rings turning around a bright core, one arc per topic |
-| **Nerve** (new) | Light runs from the center note and frays into threads |
-| **Timeline** (new) | Topics split off one horizontal body of light and split again |
-| **Wave** (new) | A sheet of dots under a slow swell |
-| **Compass** (new) | A cloud of points inside a dial that shows the share of each topic |
-| **Curtains** (new) | Every topic a hanging curtain of light |
-| **Blossom** (new) | Petals open around the center note |
-| **Web** (new) | One woven net shaped by the links alone (the Minimal of 1.4) |
-| **Minimal** | The default: main notes around the center, their side notes around them, no glow |
-| Galaxy, Supernova | From Galaxy View |
+Hover over a look to see it, click to open it; every look has its own opening, camera sequence and signal effect.
 
-**Background** at the top of the panel switches off everything behind the notes (stars, nebula, dust, rings) in any look. A look remembers what you changed in it; *Defaults of this look* and *Defaults of all looks* bring the original back. **+ Save this look** keeps the current settings under a name of your own; saved looks can be renamed, deleted, exported to a file and imported again.
+| Look | Picture |
+|---|---|
+| **Minimal** | The default: main notes around the center, their side notes around them, no glow |
+| **Core** | Broken rings turning around a bright core, one arc per topic |
+| **Nerve** | Light runs from the center note and frays into threads |
+| **Timeline** | Topics split off one horizontal body of light and split again |
+| **Wave** | A sheet of dots under a slow swell |
+| **Compass** | A cloud of points inside a dial that shows the share of each topic |
+| **Circuit** (new) | Topics as chips on a board, joined by conducting paths |
+| **Islands** (new) | Every topic an island in a dark sea |
+| **Vortex** (new) | Notes on spiral arms, drawn towards the center |
+| **Bridges** (new) | Notes on one line in order of time, links as arches above it |
+| **Mandala** (new) | Notes on a rim, links woven through the middle |
+| **Crystal** (new) | Every topic a crystal growing out of the core |
+| Curtains, Blossom, Cortex, Web, Galaxy, Supernova | Under *More looks* |
+
+**Topics** are found in any vault from its folders, tags or links. Each keeps its color and its place while the vault grows; a new topic takes a free place and a new color, and a renamed folder keeps both.
+
+**Background** switches off everything behind the notes in any look. A look remembers what you changed in it; *Defaults of this look* and *Defaults of all looks* bring the original back. **+ Save this look** keeps the current settings under a name of your own; saved looks can be renamed, deleted, exported to a file and imported again.
 
 ### Agent pulses
 
-Install and enable Agent Pulse. Mindscape detects it, tells it to leave this view to Mindscape, and draws the effects itself inside the same 3D scene: halos, expanding rings, comets that follow the curved links with a trail, dashed jump arcs, constellation lines, heat glow and synapse flashes. Style (comet, synapse, ripple, constellation, heat, minimal), duration and intensity come from the Agent Pulse settings. Pulses pause while the view is hidden. With the system setting *reduce motion* only a still halo is drawn.
+Install and enable Agent Pulse. Mindscape detects it, tells it to leave this view to Mindscape, and draws the effects itself inside the same 3D scene: halos, expanding rings, comets that follow the curved links with a trail, dashed jump arcs, constellation lines, heat glow and synapse flashes. Each look has an effect of its own that follows its threads; you can also pick one effect for all looks. Style, duration and intensity come from the Agent Pulse settings. Pulses pause while the view is hidden. With the system setting *reduce motion* only a still halo is drawn.
 
 Mindscape works fully without Agent Pulse; you just see no pulses.
 
@@ -278,6 +284,7 @@ Modifier keys are read live, so you can press `Shift` or `Alt` in the middle of 
 | Search notes and fly there | Opens search; Enter flies to the note |
 | Show the active note in Mindscape | Opens the view if needed and flies to the note you are editing |
 | Start / stop tour | Auto-tour through the vault |
+| Replay opening · Motion on or off · Next look · Brighter · Darker | Quick controls; give them hotkeys in Obsidian |
 
 ### Settings
 
@@ -466,10 +473,10 @@ Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dön�
 |---|---|
 | **Kasanın tamamını 3D gör** | Notlar düğüm, bağlantılar kıvrımlı iplik olur; klasörler renk alır. Markdown notları ve `.canvas` tuvalleri desteklenir. |
 | **Çekirdek graf gibi gez** | Sol tuşla kaydır, tekerlekle imlece doğru yaklaş, sağ tuşla döndür. Köşede yakınlaştırma, sıfırlama ve yardım düğmeleri bulunur. İstersen döndürme öncelikli düzene geçersin. |
-| **Dört genel tema** | *Hafif koyu* (mavimsi arduvaz cam), *OLED saf siyah* (`#000000`), *Aydınlık* (beyaz) ve *Renkli aydınlık* — *Hafif koyu* ve *Renkli aydınlık* için 5 hazır ton ve özel renk seçici. Panele, kartlara, etiketlere ve 12 ön ayarın tamamına uygulanır. |
-| **On iki ön ayar** | Yeni: Korteks, Sinaps, Kâğıt, Mürekkep. Galaxy View'dan: Galaksi, Sarmal, Yörüngeler, Derin uzay, Bulutsu, Sade, Havai fişek, Süpernova. Üzerine gelince önizler, tıklayınca uygular; kendi ayarını da kaydedebilirsin. |
+| **Dört genel tema** | *Hafif koyu* (mavimsi arduvaz cam), *OLED saf siyah* (`#000000`), *Aydınlık* (beyaz) ve *Renkli aydınlık* — *Hafif koyu* ve *Renkli aydınlık* için 5 hazır ton ve özel renk seçici. Panele, kartlara, etiketlere ve bütün görünümlere uygulanır. |
+| **On sekiz görünüm** | Sakin *Sade*'den *Çekirdek*, *Sinir* ve *Köprüler* gibi kompozisyonlara; renkleri konularından gelir. Üzerine gelince gösterir, tıklayınca açar; kendi görünümünü de kaydedebilirsin. |
 | **Ajanları iş başında izle** | Agent Pulse açıkken ajanın okuduğu ya da yazdığı her dosya yanar. Ajan başına bir renk, bağlantılar boyunca kayan kuyruklu yıldızlar, halkalar, haleler, ısı parıltısı. |
-| **İçinde uç** | Düğüme tıklayıp uç, aramayla atla, otomatik tura (Dolaş) çık, iki not seçip en kısa yolda uç ya da 5 eksenli otomatik dönüşü (`0.1×–4.0×`) aç. |
+| **İçinde uç** | Düğüme tıklayıp uç, aramayla atla, otomatik tura (Dolaş) çık, iki not seçip en kısa yolda uç ya da 14 kamera hareketinden birini (`0.1×–4.0×`) aç. |
 | **Önbellek takibi ve temizlik** | Konum önbelleğinin boyutunu (`B`/`KB`/`MB`/`GB`) ve not sayısını hem panelde (*Gelişmiş*) hem ayarlarda gör, iki tıkla temizle. |
 | **Yerel ve gizli** | Ağ isteği yok, telemetri yok. Ayrıntı: [Gizlilik ve güvenlik](#gizlilik-ve-güvenlik). |
 
@@ -595,31 +602,45 @@ Yan panelden ya da **Ayarlar, Mindscape, Görünüm** altından genel temayı se
 
 ### Otomatik dönüş eksenleri
 
-Kameraya dokunmayınca grafın etrafında yumuşakça dönmesi için **Boşta gezinti**yi aç (panelden ya da ayarlardan). Beş mod da kutup takılması yapmadan, kare başına yeni bellek ayırmadan ve ekran kartına ek yük bindirmeden çalışır.
+Hareketi panelin başındaki oynat düğmesiyle açarsın. Kameraya dokunmayı bırakınca görünüm kendi kendine hareket eder.
 
-| Mod | Davranış |
+| Hareket | Davranış |
 |---|---|
-| **Yatay →** (varsayılan) | Dikey eksen etrafında sağa doğru yumuşakça döner |
-| **Yatay ←** | Sola doğru yumuşakça döner |
-| **Dikey ↕** | Kutuplarda ters dönmeden yukarıdan aşağıya eğilerek döner |
-| **Çapraz ⤢** | Eğik çapraz eksende süzülür |
-| **Çok eksenli (otomatik)** | Zamanla farklı eksenler arasında yumuşak geçiş yapar |
+| **Sinematik** (varsayılan) | Açık görünüme özel kamera sekansı: zaman çizgisi boyunca, halkaların içinden, adaların üstünden |
+| **Yerinde dönme** | Görüntü kendi ekseninde çark gibi döner |
+| **Sarmal, Drone uçuşu, Vinç çekimi, Kaydırma çekimi, Sekiz çizme** | Her görünüme uyan klasik kamera hareketleri |
+| **Sarkaç, Nefes** | Küçük, sakin hareketler |
+| **Yatay → / ←, Dikey ↕, Çapraz ⤢, Çok eksenli** | Kutuplarda takılmayan düz dönüşler |
 
-**Dönüş hızı**nı yan panelde ya da ayarlarda `0.1×` ile `4.0×` arasında değiştirebilirsin. **Dönüş merkezi** (*Genel merkez*, *Seçili not* ya da tek tıkla *Seçileni al* destekli *Belirli bir not*) ile çok eksenli ya da tek eksenli dönüşü istediğin merkez notun etrafına sabitleyebilirsin (not gizliyse otomatik genel merkeze döner). Azaltılmış hareket ayarı açıkken boşta gezinti otomatik durur.
+Hızı `0.1×` ile `4.0×` arasında ayarlarsın. **Dönüş merkezi** grafın merkezi, seçili not ya da belirli bir nottur. Azaltılmış harekette hepsi durur.
 
 ### Ön ayarlar
 
-| Ön ayar | Görünüm |
+Üzerine gelince görünümün kendisini görürsün, tıklayınca açılır. Her görünümün kendi açılışı, kamera sekansı ve nabız efekti vardır.
+
+| Görünüm | Resim |
 |---|---|
-| **Korteks** (yeni) | İki yarım küre, klasörler lob olur, yumuşak parlama. *Beyin biçimi* kaydırıcısı ekler |
-| **Sinaps** (yeni) | Koyu sahne, ince parlak bağlantılar, ajan nabızları için tasarlandı |
-| **Kâğıt** (yeni) | Açık sayfa, mürekkep düğümler, parlama yok |
-| **Mürekkep** (yeni) | Tek renkli, Obsidian temanı izler |
-| Galaksi, Sarmal, Yörüngeler, Derin uzay, Bulutsu, Sade, Havai fişek, Süpernova | Galaxy View'dan. Kendi ayarlarını **Ön ayarlarım** altında saklarsın |
+| **Sade** | Varsayılan: ana notlar merkezin çevresinde, yan notlar onların çevresinde, parlama yok |
+| **Çekirdek** | Parlak bir çekirdeğin etrafında dönen kırık halkalar, konu başına bir yay |
+| **Sinir** | Işık merkez nottan çıkar, liflere ayrılır |
+| **Zaman çizgisi** | Konular yatay bir ışık gövdesinden ayrılıp yeniden dallanır |
+| **Dalga** | Yavaşça kabaran bir nokta örtüsü |
+| **Pusula** | Konuların payını gösteren kadranın içinde nokta bulutu |
+| **Devre** (yeni) | Konular, iletken yollarla bağlanan yongalar |
+| **Adalar** (yeni) | Her konu karanlık denizde bir ada |
+| **Girdap** (yeni) | Notlar merkeze çekilen sarmal kollarda |
+| **Köprüler** (yeni) | Notlar zaman sırasıyla bir çizgide, bağlantılar üstünde kemer |
+| **Mandala** (yeni) | Notlar çemberde, bağlantılar ortadan dokunur |
+| **Kristal** (yeni) | Her konu çekirdekten büyüyen bir kristal |
+| Işık perdesi, Açılım, Korteks, Ağ, Galaksi, Süpernova | *Diğer görünümler* altında |
+
+**Konular** her kasada klasörlerden, etiketlerden ya da bağlantılardan bulunur. Kasa büyürken her konu rengini ve yerini korur; yeni konu boş bir yer ve yeni bir renk alır, adı değişen klasör ikisini de korur.
+
+**Arka plan** düğmesi her görünümde notların ardındaki her şeyi kapatır. Görünümler yaptığın değişiklikleri hatırlar; *Bu görünümün varsayılanı* ve *Tüm görünümlerin varsayılanı* ilk hâline döndürür. Kendi görünümünü adlandırıp kaydedebilir, dosyaya aktarabilir ve içe alabilirsin.
 
 ### Ajan nabızları
 
-Agent Pulse'ı kur ve etkinleştir. Mindscape onu algılar, bu görünümü kendisinin çizeceğini bildirir ve efektleri aynı 3D sahnenin içinde kendisi çizer: haleler, genişleyen halkalar, kıvrımlı bağlantıları kuyruklu izle izleyen kuyruklu yıldızlar, kesikli atlama yayları, takımyıldızı çizgileri, ısı parıltısı ve sinaps çakmaları. Stil (comet, synapse, ripple, constellation, heat, minimal), süre ve yoğunluk Agent Pulse ayarlarından gelir. Görünüm gizliyken nabızlar durur. Sistemde *hareketi azalt* seçiliyse yalnızca durağan bir hale çizilir.
+Agent Pulse'ı kur ve etkinleştir. Mindscape onu algılar, bu görünümü kendisinin çizeceğini bildirir ve efektleri aynı 3D sahnenin içinde kendisi çizer: haleler, genişleyen halkalar, kıvrımlı bağlantıları kuyruklu izle izleyen kuyruklu yıldızlar, kesikli atlama yayları, takımyıldızı çizgileri, ısı parıltısı ve sinaps çakmaları. Her görünümün, ipliklerini izleyen kendi efekti vardır; istersen hepsi için tek efekt seçersin. Stil, süre ve yoğunluk Agent Pulse ayarlarından gelir. Görünüm gizliyken nabızlar durur. Sistemde *hareketi azalt* seçiliyse yalnızca durağan bir hale çizilir.
 
 Mindscape, Agent Pulse olmadan da tam çalışır; yalnızca nabız görmezsin.
 
@@ -670,6 +691,7 @@ Değiştirici tuşlar anlık okunur; sürüklerken ortada `Shift` ya da `Alt`'a 
 | Not ara ve oraya uç | Aramayı açar; Enter seni notun yanına uçurur |
 | Etkin notu Mindscape'te göster | Gerekirse görünümü açar, düzenlediğin nota uçar |
 | Turu başlat / durdur | Kasada otomatik tur başlatır ya da durdurur |
+| Açılışı tekrarla · Hareketi aç veya kapat · Sonraki görünüm · Parlaklığı artır · Parlaklığı azalt | Hızlı denetimler; Obsidian'da kısayol tuşu verebilirsin |
 
 Komut adları arayüz diline göre yerelleşir.
 

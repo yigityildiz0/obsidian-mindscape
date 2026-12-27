@@ -1,6 +1,6 @@
-import { Menu, Platform } from 'obsidian';
+import { Menu, Platform, setIcon } from 'obsidian';
 import type { CruiseMode, CruisePivot, GalaxySettings, LabelMode, ThemeMode } from '../settings';
-import { CRUISE_FPS, CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, LABEL_MODES, LABEL_SCALE, NODE_STYLES, RESUME_DELAY, THEME_MODES, THEME_TINT_SWATCHES, formatBytes, lookStateOf, sameLook } from '../settings';
+import { BRIGHTNESS, CRUISE_FPS, CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, LABEL_MODES, LABEL_SCALE, NODE_STYLES, RESUME_DELAY, THEME_MODES, THEME_TINT_SWATCHES, formatBytes, lookStateOf, sameLook } from '../settings';
 import type { StylePreset } from '../render/stylePresets';
 import { FEATURED_PRESETS, STYLE_PRESETS } from '../render/stylePresets';
 import type { ColorTheme } from '../render/colorThemes';
@@ -38,6 +38,9 @@ export interface ControlPanelCallbacks {
 	onStylePreset: (p: StylePreset) => void;
 	/** Everything behind the notes on or off, in every look. */
 	onBackdrop: (on: boolean) => void;
+	onBrightness: () => void;
+	/** Separation of topic colours or colour vision changed. */
+	onColorSpread: () => void;
 	/** Defaults of the active look (false) or of all looks (true). */
 	onResetLooks: (all: boolean) => void;
 	/** One saved look, or all of them (null), as a file. */
@@ -109,6 +112,12 @@ const I18N_PRESET_NAMES: Record<string, Parameters<typeof t>[0]> = {
 	compass: 'preset.name.compass',
 	ribbon: 'preset.name.ribbon',
 	petals: 'preset.name.petals',
+	circuit: 'preset.name.circuit',
+	isles: 'preset.name.isles',
+	vortex: 'preset.name.vortex',
+	bridges: 'preset.name.bridges',
+	mandala: 'preset.name.mandala',
+	crystal: 'preset.name.crystal',
 };
 
 function presetName(p: StylePreset): string {
@@ -180,9 +189,8 @@ export class ControlPanel {
 		// 语言：表头显示当前语言码，点开原生 Menu 选 自动 + 全部语言（当前项打勾）——比开关列扩展到多语言更干净
 		const langBtn = header.createEl('button', { cls: 'gx-lang-btn', text: this.langLabel(getLang()) });
 		langBtn.setAttribute('aria-label', t('set.language'));
-		langBtn.setAttribute('title', t('set.language'));
 		langBtn.addEventListener('click', (e) => this.openLangMenu(e, cb));
-		const helpBtn = header.createEl('button', { cls: 'gx-ico', text: '?', attr: { 'aria-label': t('help.title'), title: t('help.title') } });
+		const helpBtn = header.createEl('button', { cls: 'gx-ico', text: '?', attr: { 'aria-label': t('help.title') } });
 		const collapseBtn = header.createEl('button', { cls: 'gx-ico galaxy-panel-collapse', text: '−', attr: { 'aria-label': t('panel.toggle') } });
 		const body = this.root.createDiv({ cls: 'galaxy-panel-body' });
 		this.body = body;
@@ -201,11 +209,7 @@ export class ControlPanel {
 		const row1 = body.createDiv({ cls: 'galaxy-panel-row gx-quick' });
 		row1.createEl('button', { text: t('panel.search') }).addEventListener('click', cb.onSearch);
 		row1.createEl('button', { text: t('panel.recenter') }).addEventListener('click', cb.onRecenter);
-		const back = body.createDiv({ cls: 'gx-backdrop-row' });
-		this.toggle(back, t('backdrop.label'), () => s.backdrop, (on) => {
-			s.backdrop = on;
-			cb.onBackdrop(on);
-		});
+		this.buildQuick(body.createDiv({ cls: 'gx-quick-box' }), cb);
 		this.presetHost = body.createDiv({ cls: 'gx-preset-host' });
 		this.buildPresets();
 		this.topicHost = body.createDiv({ cls: 'gx-topics' });
@@ -285,6 +289,10 @@ export class ControlPanel {
 				cb.onColorTheme(th);
 				this.refreshMarkers();
 			}
+		});
+		this.toggle(colorSec, t('colors.blind'), () => s.colorBlind, (on) => {
+			s.colorBlind = on;
+			cb.onColorSpread();
 		});
 		const colorRow = colorSec.createDiv({ cls: 'galaxy-panel-row' });
 		colorRow.createEl('button', { text: t('look.import') }).addEventListener('click', () => {
@@ -405,7 +413,7 @@ export class ControlPanel {
 		const det = host.createEl('details', { cls: opts.nested ? 'gx-section gx-group is-nested' : 'gx-section gx-group' });
 		if (this.settings.panelSections[id] ?? opts.open) det.setAttribute('open', '');
 		const sum = det.createEl('summary');
-		sum.createSpan({ cls: 'gx-sec-title', text: t(key), attr: { title: t(key) } });
+		sum.createSpan({ cls: 'gx-sec-title', text: t(key) });
 		sum.createSpan({ cls: 'gx-sec-head-spacer' });
 		if (opts.marker) {
 			const marker = opts.marker;
@@ -481,6 +489,46 @@ export class ControlPanel {
 		return sel;
 	}
 
+	/** What is changed most often: light, colours, background and movement, without opening anything. */
+	private buildQuick(host: HTMLElement, cb: ControlPanelCallbacks): void {
+		const s = this.settings;
+		const d = DEFAULT_SETTINGS;
+		const pct = (v: number) => `${Math.round(v * 100)}%`;
+		this.sliders.push(
+			new Slider(host, { label: t('quick.brightness'), min: BRIGHTNESS.min, max: BRIGHTNESS.max, step: BRIGHTNESS.step, defaultValue: d.brightness, get: () => s.brightness, set: (v) => (s.brightness = v), fmt: pct, onInput: cb.onBrightness }),
+			new Slider(host, { label: t('quick.spread'), min: 0, max: 1, step: 0.05, defaultValue: d.colorSpread, get: () => s.colorSpread, set: (v) => (s.colorSpread = v), fmt: (v) => (v < 0.01 ? t('value.off') : pct(v)), onInput: cb.onColorSpread }),
+		);
+		const move = host.createDiv({ cls: 'gx-move-row' });
+		const play = move.createEl('button', { cls: 'gx-move-play' });
+		this.select(move, null, CRUISE_MODES.map((v) => ({ value: v, label: t(`cruise.mode.${v}`) })), () => s.cruiseMode, (v) => {
+			s.cruiseMode = v;
+			if (!s.cruise) this.setCruise(true); // choosing a movement means wanting to see it
+			cb.onCruiseMode(v);
+		}).setAttribute('aria-label', t('quick.motion'));
+		play.addEventListener('click', () => this.setCruise(!s.cruise));
+		const again = move.createEl('button', { cls: 'gx-move-play', attr: { 'aria-label': t('nav.replay') } });
+		setIcon(again, 'clapperboard');
+		again.addEventListener('click', cb.onReveal);
+		const refresh = () => {
+			play.empty();
+			setIcon(play, s.cruise ? 'pause' : 'play');
+			play.setAttribute('aria-label', t(s.cruise ? 'quick.pause' : 'quick.play'));
+			play.toggleClass('is-on', s.cruise);
+		};
+		refresh();
+		this.refreshers.push(refresh);
+		this.toggle(host, t('backdrop.label'), () => s.backdrop, (on) => {
+			s.backdrop = on;
+			cb.onBackdrop(on);
+		});
+	}
+
+	setCruise(on: boolean): void {
+		this.settings.cruise = on;
+		this.cb.onCruise(on);
+		for (const r of this.refreshers) r();
+	}
+
 	/** Which note stands in the middle, and how the view turns around it. */
 	private buildCentre(host: HTMLElement, cb: ControlPanelCallbacks): void {
 		const s = this.settings;
@@ -527,12 +575,6 @@ export class ControlPanel {
 		this.refreshers.push(syncPivot);
 
 		const orbit = host.createDiv();
-		this.toggle(host, t('centre.rotate'), () => s.cruise, (on) => {
-			s.cruise = on;
-			syncOrbit();
-			cb.onCruise(on);
-		});
-		host.appendChild(orbit);
 		const syncOrbit = () => orbit.toggleClass('is-hidden', !s.cruise);
 		syncOrbit();
 		this.refreshers.push(syncOrbit);
@@ -546,10 +588,6 @@ export class ControlPanel {
 		);
 		orbit.createDiv({ cls: 'gx-nav-sub', text: t('centre.resume.desc') });
 		this.sliders.push(new Slider(orbit, { label: t('slider.cruise.speed'), min: 0.1, max: 4, step: 0.1, defaultValue: d.cruiseSpeed, get: () => s.cruiseSpeed, set: (v) => (s.cruiseSpeed = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: cb.onCruiseSpeed }));
-		this.select(orbit, t('cruise.mode'), CRUISE_MODES.map((v) => ({ value: v, label: t(`cruise.mode.${v}`) })), () => s.cruiseMode, (v) => {
-			s.cruiseMode = v;
-			cb.onCruiseMode(v);
-		});
 		this.segment(orbit, t('centre.fps'), CRUISE_FPS.map((v) => ({ value: v, label: v === 0 ? t('centre.fps.display') : String(v) })), () => s.cruiseFps, (v) => {
 			s.cruiseFps = v;
 			cb.onCruiseSpeed();
@@ -565,7 +603,7 @@ export class ControlPanel {
 		host.toggleClass('is-hidden', topics.length === 0);
 		if (!topics.some((x) => x.color === this.topicFocus)) this.topicFocus = null;
 		for (const topic of topics) {
-			const chip = host.createEl('button', { cls: 'gx-topic', attr: { title: `${topic.label} · ${topic.count}` } });
+			const chip = host.createEl('button', { cls: 'gx-topic' });
 			chip.style.setProperty('--gx-folder-color', topic.color);
 			chip.createSpan({ cls: 'gx-folder-dot' });
 			chip.createSpan({ cls: 'gx-topic-name', text: topic.label });
@@ -600,7 +638,7 @@ export class ControlPanel {
 		for (const mode of THEME_MODES) {
 			const b = seg.createEl('button', {
 				text: t(shortKey[mode]),
-				attr: { title: t(fullKey[mode]), 'aria-pressed': String(this.settings.themeMode === mode) },
+				attr: { 'aria-label': t(fullKey[mode]), 'aria-pressed': String(this.settings.themeMode === mode) },
 			});
 			b.addEventListener('click', () => {
 				this.settings.themeMode = mode;
@@ -616,7 +654,7 @@ export class ControlPanel {
 		for (const hex of THEME_TINT_SWATCHES) {
 			const sw = swatchWrap.createEl('button', {
 				cls: 'gx-tint-swatch',
-				attr: { type: 'button', 'aria-label': hex, title: hex, 'data-color': hex },
+				attr: { type: 'button', 'aria-label': hex, 'data-color': hex },
 			});
 			sw.style.setProperty('--gx-sw-color', hex);
 			sw.addEventListener('click', () => {
@@ -630,7 +668,7 @@ export class ControlPanel {
 		const picker = swatchWrap.createEl('input', {
 			cls: 'gx-tint-picker',
 			type: 'color',
-			attr: { 'aria-label': t('theme.tint'), title: t('theme.tintCustom') },
+			attr: { 'aria-label': t('theme.tint') },
 		});
 		picker.value = this.settings.themeTint;
 		picker.addEventListener('input', () => {
@@ -698,7 +736,7 @@ export class ControlPanel {
 	private buildPresetTools(host: HTMLElement): void {
 		const row = host.createDiv({ cls: 'gx-preset-tools' });
 		const button = (label: string, tip: string, run: () => void): HTMLButtonElement => {
-			const b = row.createEl('button', { text: label, attr: { title: tip } });
+			const b = row.createEl('button', { text: label });
 			b.addEventListener('click', run);
 			return b;
 		};
@@ -759,9 +797,9 @@ export class ControlPanel {
 		} catch {
 			/* 图标是装饰，画不出也不影响卡片 */
 		}
-		const nameSpan = nameRow.createSpan({ cls: 'gx-pcard-name', text: presetName(p), attr: { title: presetName(p) } });
+		const nameSpan = nameRow.createSpan({ cls: 'gx-pcard-name', text: presetName(p) });
 		// 内置预设的副标题=气质描述（有效区分信息）；自定义预设无副标题（避免每张都印同一句废话）
-		if (!isMine) card.setAttribute('title', t(`preset.sub.${p.id}` as Parameters<typeof t>[0]));
+		if (!isMine) card.setAttribute('aria-description', t(`preset.sub.${p.id}` as Parameters<typeof t>[0]));
 		if (isMine) {
 			// 四个管理操作（改名/上移/下移/删除）收进一个 ⋯ 菜单：右上角只留一个点，不挤不遮名字
 			const ops = card.createDiv({ cls: 'gx-mine-ops' });
@@ -855,7 +893,7 @@ export class ControlPanel {
 		const det = body.createEl('details', { cls: 'gx-section gx-group' });
 		if (s.panelSections['filter']) det.setAttribute('open', '');
 		const sum = det.createEl('summary');
-		sum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.filter'), attr: { title: t('panel.sec.filter') } });
+		sum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.filter') });
 		sum.createSpan({ cls: 'gx-sec-head-spacer' });
 		// 「全选」只在有点灭的文件夹时出现——没什么可还原时它是零信息量的
 		this.filterAllBtn = sum.createSpan({ cls: 'gx-sec-restore', text: t('filter.all') });
@@ -899,12 +937,10 @@ export class ControlPanel {
 		input.placeholder = t('filter.placeholder');
 		input.spellcheck = false;
 		input.value = s.filterQuery;
-		input.setAttr('title', t('filter.syntax'));
 		this.filterInput = input;
 
 		const clear = wrap.createEl('button', { cls: 'gx-filter-clear', text: '✕' });
 		clear.setAttr('aria-label', t('filter.clear'));
-		clear.setAttr('title', t('filter.clear'));
 		clear.toggleClass('is-hidden', s.filterQuery.length === 0);
 		this.filterClearBtn = clear;
 
@@ -944,7 +980,7 @@ export class ControlPanel {
 		const det = body.createEl('details', { cls: 'gx-section gx-group' });
 		if (s.panelSections['tags'] === true || (s.panelSections['tags'] === undefined && s.showTags)) det.setAttribute('open', '');
 		const sum = det.createEl('summary');
-		sum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.tags'), attr: { title: t('panel.sec.tags') } });
+		sum.createSpan({ cls: 'gx-sec-title', text: t('panel.sec.tags') });
 		sum.createSpan({ cls: 'gx-sec-head-spacer' });
 		sum.createSpan({ cls: 'gx-caret', text: '▸' });
 		det.addEventListener('toggle', () => cb.onSectionToggle('tags', det.open));
@@ -1008,7 +1044,7 @@ export class ControlPanel {
 			const active = this.settings.tagLens === tag.id;
 			chip.toggleClass('is-active', active);
 			chip.setAttribute('aria-pressed', String(active));
-			chip.createSpan({ cls: 'gx-tag-name', text: tag.name, attr: { title: tag.name } });
+			chip.createSpan({ cls: 'gx-tag-name', text: tag.name });
 			chip.createSpan({ cls: 'gx-tag-count', text: String(tag.count) });
 			chip.addEventListener('click', () => {
 				this.cb.onTagLens(tag.id);
@@ -1036,12 +1072,11 @@ export class ControlPanel {
 			const dot = chip.createSpan({ cls: 'gx-folder-dot' });
 			dot.style.setProperty('--gx-folder-color', this.cb.folderColorHex(folder));
 			const folderLabel = folder === '' ? t('filter.rootFolder') : folder;
-			chip.createSpan({ cls: 'gx-folder-name', text: folderLabel, attr: { title: folderLabel } });
+			chip.createSpan({ cls: 'gx-folder-name', text: folderLabel });
 			chip.createSpan({ cls: 'gx-folder-count', text: String(count) });
 
 			// 「只看」＝把其余全点灭。hover 才出，因为它是加速器不是主操作
 			const solo = chip.createSpan({ cls: 'gx-folder-solo', text: t('filter.solo') });
-			solo.setAttr('title', t('filter.soloTip'));
 			solo.addEventListener('click', (e) => {
 				e.stopPropagation();
 				const others = list.map((f) => f.folder).filter((f) => f !== folder);

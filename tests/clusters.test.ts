@@ -47,11 +47,12 @@ describe('constellation plan', () => {
 		expect(Math.max(...r) / Math.min(...r)).toBeGreaterThan(1.15);
 	});
 
-	it('is the same every time and leaves tiny or unlinked graphs alone', () => {
+	it('is the same every time and works for tiny and unlinked graphs too', () => {
 		const g = graph(8, 9);
 		expect(buildClusterPlan({ ...g })!.anchors).toEqual(buildClusterPlan({ ...g })!.anchors);
-		expect(buildClusterPlan({ ...graph(1, 3) })).toBeNull();
-		expect(buildClusterPlan({ nodes: g.nodes, links: [], centre: 0 })).toBeNull();
+		expect(buildClusterPlan({ ...graph(1, 3) })!.hubs.length).toBeGreaterThan(1);
+		expect(buildClusterPlan({ nodes: g.nodes, links: [], centre: 0 })!.hubs.length).toBeGreaterThan(2);
+		expect(buildClusterPlan({ nodes: [], links: [], centre: -1 })).toBeNull();
 		expect(clusterCount(445)).toBeLessThanOrEqual(28);
 	});
 

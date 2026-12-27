@@ -2,10 +2,10 @@ import type { App } from 'obsidian';
 import { freeArea, isDocked, isTight } from '../overlay/paneLayout';
 import { Notice, Platform, debounce } from 'obsidian';
 import { Color, Quaternion, Spherical, Vector3 } from 'three';
-import type { BenchResult, GraphNode } from '../types';
+import type { BenchResult, GraphData } from '../types';
+import { hash32 } from '../data/seed';
 import type { GalaxySettings, LookSettings, LookState } from '../settings';
-import { DEFAULT_SETTINGS, lookStateOf, parseLooks, RESUME_DELAY, sameLook, toLayoutParams } from '../settings';
-import { buildClusterPlan } from '../layout/clusters';
+import { BRIGHTNESS, DEFAULT_SETTINGS, lookStateOf, parseLooks, RESUME_DELAY, sameLook, toLayoutParams } from '../settings';
 import { readGraphColorGroups } from '../settings/graphJsonImport';
 import type { ColorTheme } from '../render/colorThemes';
 import { COLOR_THEMES } from '../render/colorThemes';
@@ -18,7 +18,11 @@ import type { LayoutEngine } from '../layout/LayoutEngine';
 import { MainThreadForceLayout } from '../layout/MainThreadForceLayout';
 import { WorkerForceLayout } from '../layout/WorkerForceLayout';
 import { AggregateRenderer } from '../render/AggregateRenderer';
-import { makeNodeColorFn, makeTagColorFn, fallbackColorFn, assignFolderHues, folderCoveredByGroups, colorGroupsNeedTags, type NodeColorFn } from '../render/palette';
+import { makeNodeColorFn, makeTagColorFn, NEUTRAL, colorGroupsNeedTags, type NodeColorFn } from '../render/palette';
+import { isNeutral, pickColor, spreadColors } from '../render/colorSpace';
+import { planTopics, topicLabel, type TopicPlan } from '../data/topicPlan';
+import { renameInAtlas, type Atlas } from '../layout/atlas';
+import type { ColorGroup } from '../settings/graphJsonImport';
 import { tokensForThemeMode } from '../render/presets';
 import type { VisualTokens } from '../render/presets';
 import type { Surface, ThemeMode } from '../settings';
@@ -33,6 +37,7 @@ import { TourDirector } from '../tour/TourDirector';
 import { ControlPanel } from '../overlay/ControlPanel';
 import type { StylePreset } from '../render/stylePresets';
 import { FORM_PHYSICS, STYLE_PRESETS } from '../render/stylePresets';
+import { OPENINGS, placeGlide, placeOpening, type OpeningStage } from '../render/openings';
 import { buildForm, type FormId } from '../layout/forms';
 import { OverlayManager } from '../overlay/OverlayManager';
 import { NodeSearchModal } from './SearchModal';
@@ -53,7 +58,6 @@ import type { TopTag } from '../data/tagLens';
 let lastAutoRebuild = 0;
 
 const WARM_CACHE_MIN_COVERAGE = 0.8;
-const ESTABLISHING_MS = 3200;
 // 分级调暗（aDim 目标）：选中/一度=全亮，二度=外壳，其余=淡出。起点值，可眼调。
 const SELECT_DIM = { self: 1, d1: 1, d2: 0.45, rest: 0.12 };
 /** Nothing has changed on screen for this long → stop requesting frames (> adaptive label refresh). */
@@ -63,6 +67,10 @@ const IDLE_AFTER_MS = 160;
  * 唯一的组装点：Store → Layout → Renderer → Director → Overlay → Panel。
  * 自有 rAF 循环：布局热时每帧 1 tick；沉降后零上传。
  */
+const ORIGIN = new Vector3();
+/** Topics named in the panel; the rest still have their colour in the graph. */
+const MAX_LEGEND = 24;
+
 export class GraphController {
 	readonly store: GraphStore;
 	private layout: LayoutEngine = new WorkerForceLayout();
@@ -83,7 +91,6 @@ export class GraphController {
 	private topTagList: TopTag[] = [];
 	private graphRadius = 200;
 	private wasSettled = false;
-	private restartLayoutAfterReveal = false;
 	private shot: { elapsedMs: number; durMs: number; fromBloom: number } | null = null;
 	private maskEl: HTMLElement | null = null;
 
@@ -105,7 +112,11 @@ export class GraphController {
 	/** hub 数量滑杆会连续发 input；只在停手后做一次 O(N+tags) 图重建。 */
 	private tagHubsSoon: (() => void) & { cancel(): void };
 	/** 当前生效的节点调色函数；面板图例要用它取真实颜色，故在此留一份而不只丢给 renderer */
-	private colorFn: NodeColorFn = fallbackColorFn;
+	private colorFn: NodeColorFn = () => NEUTRAL;
+	/** What the vault is about, found in its own structure; null until the first graph. */
+	private topicPlan: TopicPlan | null = null;
+	/** Colour of a topic → colour on screen (colour separation). */
+	private shownColor = new Map<string, Color>();
 	private tier: QualityTier = TIERS.high;
 	/** Auto quality: GPU-picked start tier + frame-time governor (null until first use). */
 	private governor: QualityGovernor | null = null;
@@ -194,8 +205,11 @@ export class GraphController {
 		const renderer = new AggregateRenderer(container, this.graphRadius, { antialias: !startTier.composer });
 		renderer.topicShares = () => this.topicShares();
 		this.renderer = renderer;
-		this.applyColorFn();
+		this.store.onRenamed = (from, to, folder) => {
+			if (renameInAtlas(this.settings.atlas, from, to, folder)) this.saveSoon();
+		};
 		this.planClusters();
+		this.applyColorFn();
 		renderer.setData(this.store.data, this.store.positions);
 		renderer.setGhostLinks(this.settings.showGhostEdges ? this.store.ghostLinks : []);
 		const fits = warm && this.positionsFitPlan();
@@ -220,6 +234,10 @@ export class GraphController {
 			nodeRadius: (i) => renderer.nodeRadius(i),
 			linkCurvature: () => renderer.linkCurvatureAmount,
 			pixelScale: () => renderer.pointPixelScale,
+			route: (from, to) => renderer.signalRoute(from, to),
+			accent: (i) => renderer.topicLine(i),
+			axis: () => renderer.formAxis(),
+			unit: () => renderer.camera.position.distanceTo(this.director?.target ?? ORIGIN) * 0.0075,
 		});
 		this.flow = new FlowLayer({
 			addObject: (o) => renderer.addObject(o),
@@ -295,9 +313,10 @@ export class GraphController {
 			const deltaS = frameDeltaSeconds(now, previousNow);
 			let stepped = false;
 			if (!this.paused) {
-				stepped = !this.renderer?.revealing && this.layout.step();
+				// a preview has its own places; the real layout waits until it is over
+				stepped = (this.preview ? this.preview.layout?.step() : this.layout.step()) ?? false;
 				if (stepped) this.renderer?.updatePositions();
-				if (!this.restartLayoutAfterReveal) this.checkSettled();
+				if (!this.preview && !this.renderer?.inMotion) this.checkSettled();
 				if (!this.benchMode) {
 					// tick + 相机 update 一起兜底：任一抛错都不能让异常冒泡冻结整个 rAF 循环
 					// （曾因 flyby 的 CatmullRom 采样在 director.update 里抛错，整个视图卡死 = 「点了没反应」）
@@ -313,13 +332,10 @@ export class GraphController {
 				this.stepShot(animationDeltaS);
 				this.flow?.update(deltaS);
 				this.pulses?.update(animationDeltaS); // returns immediately while no pulse is alive
+				this.renderer?.setSignals(this.pulses?.alive ?? false);
+				if (this.director) this.renderer?.setSkyTurn(this.director.pictureTurn);
 				if (this.director) this.renderer?.setDepthRange(renderer.camera.position.distanceTo(this.director.target), this.fitRadius);
 				this.renderer?.render(deltaS, animationDeltaS);
-				if (this.restartLayoutAfterReveal && !this.renderer?.revealing) {
-					this.restartLayoutAfterReveal = false;
-					this.initLayout(0.06);
-					this.wasSettled = false;
-				}
 				const { clientWidth: w, clientHeight: h } = this.contentEl;
 				const cameraDistance = this.director
 					? renderer.camera.position.distanceTo(this.director.target)
@@ -444,10 +460,15 @@ export class GraphController {
 		const settled = this.layout.isSettled();
 		if (settled && !this.wasSettled) {
 			this.renderer?.refreshClusterClouds(); // 集群云雾按沉降后的坐标重算
-			this.renderer?.showForm();
+			if (!this.threadsDrawn) this.renderer?.showForm();
+			this.threadsDrawn = false;
+			if (!this.store.data.clusters?.targets) this.settledPlaces.set(this.lookId(), this.store.positions.slice());
 			if (this.settings.physics.cortex > 0) this.renderer?.recolor(); // midline fade follows settled hemispheres
 			this.director?.setDistanceLimits(this.computeFraming().radius);
 			this.fitAfterColdStart();
+			// free layouts find their size while they settle: frame the finished picture unless the user looks elsewhere
+			if (this.reframe && this.selected < 0 && this.director?.untouched) this.returnToCentre();
+			this.reframe = false;
 			// 沉降时刻：写暖启动缓存（坐标取整 1 位小数，控制 data.json 体积）
 			this.settings.positionCache = mergePositionCache(this.settings.positionCache, this.store.data.nodes, this.store.positions, (id) =>
 				this.app.vault.getAbstractFileByPath(id) !== null,
@@ -482,23 +503,7 @@ export class GraphController {
 				this.maskEl?.remove();
 				this.maskEl = null;
 			}, 650);
-			const f = this.computeFraming();
-			const inner = f.radius * 0.5;
-			const elev = (10 * Math.PI) / 180;
-			// 开场从质心内部起飞，拉出到全局取景
-			renderer.camera.position.set(f.center.x + inner * Math.cos(elev), f.center.y + inner * Math.sin(elev), f.center.z + inner * 0.2);
-			director.target.copy(f.center);
-			director.resetView(f.center, f.radius, () => director.beginFocusOrbit(null)); // 内部 → 总览 → 即时巡航
-			// 暖布局若仍在计算，必须真正停掉 Worker；只跳过 layout.step 无法阻止它后台改 positions，
-			// 会让揭示结束帧突然追上 2.6s 的累计位移。结束后从同一坐标低温续算。
-			if (!this.layout.isSettled()) {
-				this.layout.dispose();
-				this.restartLayoutAfterReveal = true;
-			}
-			this.requestRender();
-			if (!this.reducedMotion) renderer.playReveal(2600); // 创世动画：节点从中心波次绽放（G2.5 反馈）
-			this.frameLoop?.resetClock(); // 预编译耗时不计入揭示进度
-			this.shot = { elapsedMs: 0, durMs: ESTABLISHING_MS, fromBloom: this.settings.bloom.strength * 1.8 };
+			this.playOpening();
 		}, 450);
 	}
 
@@ -514,41 +519,109 @@ export class GraphController {
 
 	// ---------- 数据 ----------
 
-	/**
-	 * 唯一的调色入口：先按图例顺序发回退色相（修撞色），再落给 renderer，同时留一份给面板图例取色。
-	 * 不传 fn 时按当前 colorGroups 自动选（有组走组，无组走文件夹回退）。
-	 */
-	private applyColorFn(fn?: NodeColorFn): void {
-		const groups = this.settings.colorGroups;
-		// 色相按笔记数排名发、且只发给没被配色组吃掉的文件夹——必须在 colorFn 生效前做完
-		assignFolderHues(
-			this.store.folders.map((f) => f.folder),
-			(folder) => folderCoveredByGroups(folder, groups),
-		);
-		const base = fn ?? (groups.length > 0 ? makeNodeColorFn(groups) : fallbackColorFn);
-		this.colorFn = this.settings.showTags && this.settings.colorByTag ? makeTagColorFn(base) : base;
+	/** Colours for new topics when a theme is chosen; empty = the widest gap in what is already used. */
+	private topicPalette(): string[] {
+		const theme = COLOR_THEMES.find((th) => th.id === this.settings.colorTheme);
+		return theme ? this.themeColors(theme) : [];
+	}
+
+	/** Colour a note gets from the user's own groups, null = none of them. */
+	private groupColor(groups: readonly ColorGroup[]): (i: number) => string | null {
+		const none = new Color();
+		const fn = makeNodeColorFn(groups, () => none);
+		return (i) => {
+			const node = this.store.data.nodes[i];
+			const c = node ? fn(node) : none;
+			return c === none ? null : `#${c.getHexString()}`;
+		};
+	}
+
+	/** Notes that a list of single files paints grey: a tool's way of saying "no topic yet". A grey folder or tag rule is a wish and stays. */
+	private unsorted(): (i: number) => boolean {
+		const files = new Set<string>();
+		for (const g of this.settings.colorGroups) {
+			if (g.label || !isNeutral(g.color) || !/^path:"[^"]+\.\w+"(\s+OR\s+path:"[^"]+\.\w+")*$/.test(g.query.trim())) continue;
+			for (const m of g.query.matchAll(/path:"([^"]+)"/g)) files.add(m[1]!.toLowerCase());
+		}
+		return (i) => files.has(this.store.data.nodes[i]!.id.toLowerCase());
+	}
+
+	/** Topics, their colours and the places of the main notes. A filtered graph is only a glimpse: nothing of it is remembered. */
+	private readTopics(): TopicPlan {
+		const { nodes } = this.store.data;
+		const before = JSON.stringify(this.settings.atlas);
+		const glimpse = this.store.isPartial() || nodes.length === 0;
+		const atlas = glimpse ? (JSON.parse(before) as Atlas) : this.settings.atlas;
+		this.topicPlan = this.planFrom(atlas);
+		if (!glimpse && JSON.stringify(atlas) !== before) this.saveSoon();
+		return this.topicPlan;
+	}
+
+	private planFrom(atlas: Atlas): TopicPlan {
+		const { nodes, links } = this.store.data;
+		return planTopics({
+			nodes, links, atlas,
+			centre: this.settings.cruisePivot === 'node' ? this.resolvePivotNodeIndex() : -1,
+			tagsOf: (i) => this.store.tagsOf(nodes[i]!.id),
+			groupColor: this.settings.colorGroups.length > 0 ? this.groupColor(this.settings.colorGroups) : undefined,
+			unsorted: this.unsorted(),
+			palette: this.topicPalette(),
+			cycle: this.settings.colorTheme === 'mono',
+		});
+	}
+
+	/** The one way colours reach the graph: the user's groups first, else the topic; then the separation chosen by the user. */
+	private applyColorFn(groups: readonly ColorGroup[] = this.settings.colorGroups): void {
+		const { nodes } = this.store.data;
+		const plan = this.topicPlan ?? this.readTopics();
+		const own = new Map<string, Color>();
+		const byKey = new Map<string, Color>();
+		nodes.forEach((n, i) => {
+			const hex = plan.color.get(plan.key[i] ?? '');
+			if (!hex) return;
+			let c = byKey.get(hex);
+			if (!c) byKey.set(hex, (c = new Color(hex)));
+			own.set(n.id, c);
+		});
+		const rest: NodeColorFn = (n) => own.get(n.id) ?? NEUTRAL;
+		const freed = new Set([...plan.freed].map((i) => nodes[i]?.id));
+		const grouped = makeNodeColorFn(groups, rest);
+		const base: NodeColorFn = groups.length > 0 ? (n) => (freed.has(n.id) ? rest(n) : grouped(n)) : rest;
+		const raw = this.settings.showTags && this.settings.colorByTag ? makeTagColorFn(base) : base;
+		this.shownColor.clear();
+		const { colorSpread, colorBlind } = this.settings;
+		if (colorSpread > 0 || colorBlind) {
+			const used = [...new Set(nodes.map((n) => `#${raw(n).getHexString()}`))].sort();
+			for (const [from, to] of spreadColors(used, Math.max(colorSpread, colorBlind ? 0.6 : 0), colorBlind)) this.shownColor.set(from, new Color(to));
+			this.colorFn = (n) => {
+				const c = raw(n);
+				return this.shownColor.get(`#${c.getHexString()}`) ?? c;
+			};
+		} else this.colorFn = raw;
 		this.renderer?.setColorFn(this.colorFn);
-		this.panel?.refreshFolders(); // 色相可能重发了，图例的点要跟着变
+		this.panel?.refreshFolders();
 		this.panel?.refreshTopics();
 	}
 
-	/** 顶层文件夹在图上的真实颜色，喂给面板图例——图例跟图对不上就不是图例而是装饰 */
+	/** Groups or theme changed: topics follow, places stay until the graph itself changes. */
+	private recolorTopics(): void {
+		this.readTopics();
+		this.applyColorFn();
+		this.renderer?.recolor();
+		this.syncNebulaTint();
+		this.requestRender();
+		this.saveSoon();
+	}
+
+	/** Colour most notes of a top folder have in the graph, for the legend. */
 	private folderHex(folder: string): string {
-		if (folder === '') return '#9aa4b2'; // 根目录 = palette 的 NEUTRAL
-		// 探针节点：配色组按 node.id 的 path: 前缀匹配，故 id 要带上文件夹前缀
-		const probe: GraphNode = {
-			id: `${folder}/`,
-			name: folder,
-			folderTop: folder,
-			degree: 0,
-			inDegree: 0,
-			outDegree: 0,
-			fileSize: 0,
-			tags: [],
-			unresolved: false,
-			tag: false,
-		};
-		return `#${this.colorFn(probe).getHexString()}`;
+		const count = new Map<string, number>();
+		for (const n of this.store.data.nodes) {
+			if (n.folderTop !== folder || n.unresolved || n.tag) continue;
+			const hex = `#${this.colorFn(n).getHexString()}`;
+			count.set(hex, (count.get(hex) ?? 0) + 1);
+		}
+		return [...count].sort((x, y) => y[1] - x[1])[0]?.[0] ?? `#${NEUTRAL.getHexString()}`;
 	}
 
 	private onDataChanged(kind: GraphChange): void {
@@ -567,7 +640,8 @@ export class GraphController {
 		this.indexById = null;
 		this.flow?.setLinks([], '#ffffff');
 		this.pulses?.clear(); // node indices are about to change
-		this.restartLayoutAfterReveal = false;
+		this.dropPreview();
+		this.settledPlaces.clear();
 		this.tour?.abort(); // 索引即将重排，中止巡游以免飞错节点
 		if (this.hovered >= 0) this.onNodeEvent?.('hover', null);
 		this.hovered = -1;
@@ -575,8 +649,8 @@ export class GraphController {
 		const keep = keepId === null ? -1 : this.indexOfPath(keepId);
 		this.selected = -1;
 		this.growGraphRadius();
-		this.applyColorFn(); // 文件夹集合可能变了 → 重发色相 + 刷图例
 		this.planClusters();
+		this.applyColorFn(); // topics may have changed: colours and legend follow
 		this.renderer.setData(this.store.data, this.store.positions);
 		this.syncGhostLinks();
 		this.overlay?.setData(this.store.data, this.graphRadius, keep);
@@ -627,11 +701,11 @@ export class GraphController {
 	}
 
 	/** Build current layout parameters, anchoring the pinned orbit node at origin when active. */
-	private currentLayoutParams(): import('../types').LayoutParams {
+	private currentLayoutParams(s: { physics: GalaxySettings['physics']; look: { form: FormId } } = this.settings, clusters = this.store.data.clusters): import('../types').LayoutParams {
 		// a form places the notes itself; the forces must not argue with it
-		const formed = this.settings.look.form !== 'none' && !!this.store.data.clusters?.targets;
+		const formed = s.look.form !== 'none' && !!clusters?.targets;
 		// too few links for a composition: the calm default forces take over (FORM_PHYSICS alone would leave a heap)
-		const loose = this.settings.look.form !== 'none' ? DEFAULT_SETTINGS.physics : this.settings.physics;
+		const loose = s.look.form !== 'none' ? DEFAULT_SETTINGS.physics : s.physics;
 		const params = toLayoutParams(formed ? FORM_PHYSICS : loose);
 		if (this.settings.cruisePivot === 'node') {
 			const idx = this.resolvePivotNodeIndex();
@@ -643,21 +717,15 @@ export class GraphController {
 	/** Main notes and their side notes for the constellation layout; null while it is off. */
 	private planClusters(): void {
 		const data = this.store.data;
-		const groupOf = (i: number) => (data.nodes[i] ? this.colorFn(data.nodes[i]).getHexString() : '');
 		const form = this.settings.look.form;
+		const { plan } = this.readTopics();
 		data.sculpture = null;
-		data.clusters =
-			this.settings.physics.cluster > 0 || form !== 'none'
-				? buildClusterPlan({
-						nodes: data.nodes,
-						links: data.links,
-						groupOf,
-						centre: this.settings.cruisePivot === 'node' ? this.resolvePivotNodeIndex() : -1,
-					})
-				: null;
-		if (form !== 'none' && data.clusters) {
-			data.sculpture = buildForm({ form, ids: data.nodes.map((n) => n.id), degree: data.nodes.map((n) => n.degree), groupOf }, data.clusters);
+		data.clusters = this.settings.physics.cluster > 0 || form !== 'none' ? plan : null;
+		if (form !== 'none' && plan) {
+			const { nodes, links } = data;
+			data.sculpture = buildForm({ form, links, ids: nodes.map((n) => n.id), degree: nodes.map((n) => n.degree), born: nodes.map((n) => n.born ?? 0) }, plan);
 		}
+		this.director?.motionAxis.set(...(data.sculpture?.axis ?? [0, 1, 0]));
 		this.plannedForm = form;
 		this.syncedCentre = this.centreKey();
 	}
@@ -687,7 +755,7 @@ export class GraphController {
 	}
 
 	/** Layout setting or centre changed. Rebuilds the plan only when it matters, else just retunes the forces. */
-	private relayout(replan: boolean): void {
+	private relayout(replan: boolean, glide = true): void {
 		const had = !!this.store.data.clusters;
 		const form = this.settings.look.form;
 		const wants = this.settings.physics.cluster > 0 || form !== 'none';
@@ -695,7 +763,12 @@ export class GraphController {
 			this.planClusters();
 			this.renderer?.refreshAttributes(this.store.data);
 			this.overlay?.setMainNotes(this.mainNotes());
-			this.initLayout(0.7);
+			const from = this.renderer?.shownPositions();
+			// the places are known already: the layout only holds them, the way there is a movement on screen
+			const known = this.store.data.clusters?.targets ?? (glide ? undefined : this.settledPlaces.get(this.settings.activePreset));
+			if (known?.length === this.store.positions.length) this.store.positions.set(known);
+			this.initLayout(known ? 0.02 : 0.7);
+			if (glide && known && from) this.glideFrom(from);
 		} else if (form !== 'none' && this.store.data.clusters?.targets) {
 			this.syncPin(); // same composition: every note is already in its place
 			this.requestRender();
@@ -714,6 +787,14 @@ export class GraphController {
 	private syncPin(): void {
 		const pin = this.settings.cruisePivot === 'node' ? this.resolvePivotNodeIndex() : -1;
 		this.renderer?.setPin(pin, this.settings.pinHalo);
+	}
+
+	/** Every movement starts from the framing of the look. */
+	private restartCruise(): void {
+		this.requestRender();
+		if (!this.director || !this.settings.cruise) return;
+		this.director.resetCruiseAnchor();
+		this.returnToCentre();
 	}
 
 	/** After the quiet time: glide back to the centre (pinned note, selected note or the whole graph), then turn. */
@@ -885,7 +966,7 @@ export class GraphController {
 			loop.sleep(); // the visibility binding wakes us
 			return;
 		}
-		const layoutActive = stepped || !this.layout.isSettled() || this.restartLayoutAfterReveal;
+		const layoutActive = stepped || !this.layout.isSettled() || !!(this.preview?.layout && !this.preview.layout.isSettled());
 		const effects = renderer.animating || this.shot !== null || this.maskEl !== null;
 		const d = this.demandInput;
 		const cruising = this.director?.isCruising ?? false;
@@ -928,6 +1009,7 @@ export class GraphController {
 	private applySettings(): void {
 		this.requestRender();
 		const s = this.settings;
+		this.renderer?.setBrightness(s.brightness);
 		this.renderer?.setBloomParams(s.bloom);
 		this.renderer?.setNodeScale(s.look.nodeSize);
 		this.renderer?.setLinkOpacity(s.look.linkOpacity);
@@ -953,6 +1035,14 @@ export class GraphController {
 		}
 	}
 
+	/** The built-in look this one is made of: its camera sequence and its signal effect. */
+	lookId(): string {
+		if (this.preview) return this.preview.id;
+		const { activePreset, look } = this.settings;
+		if (STYLE_PRESETS.some((p) => p.id === activePreset)) return activePreset;
+		return STYLE_PRESETS.find((p) => p.look.form === look.form && (look.form !== 'none' || p.id === 'minimal'))?.id ?? 'minimal';
+	}
+
 	/** Rotation: speed, axis and how long the view waits before it returns to its centre. */
 	private applyCruise(): void {
 		const { director, settings: s } = this;
@@ -960,20 +1050,29 @@ export class GraphController {
 		director.cruiseEnabled = s.cruise;
 		director.cruiseSpeed = s.cruiseSpeed;
 		director.cruiseMode = s.cruiseMode;
+		director.motionLook = this.lookId();
+		director.motionAxis.set(...((this.preview?.data ?? this.store.data).sculpture?.axis ?? [0, 1, 0]));
 		director.resumeDelayMs = s.resumeDelayS >= RESUME_DELAY.never ? Infinity : s.resumeDelayS * 1000;
 	}
 
-	/** Colours that carry a name, biggest topic first. */
+	/** Topics with their colour on screen, biggest first. */
 	private topics(): { label: string; color: string; count: number }[] {
+		const plan = this.topicPlan;
+		if (!plan) return [];
 		const names = new Map<string, string>();
 		for (const g of this.settings.colorGroups) if (g.label && !names.has(g.color.toLowerCase())) names.set(g.color.toLowerCase(), g.label);
-		if (names.size === 0) return [];
-		const count = new Map<string, number>();
-		for (const n of this.store.data.nodes) {
-			const hex = `#${this.colorFn(n).getHexString()}`;
-			if (names.has(hex)) count.set(hex, (count.get(hex) ?? 0) + 1);
-		}
-		return [...count].sort((a, b) => b[1] - a[1]).map(([color, n]) => ({ label: names.get(color)!, color, count: n }));
+		const found = new Map<string, { label: string; color: string; count: number }>();
+		this.store.data.nodes.forEach((n, i) => {
+			const key = plan.key[i];
+			if (!key) return;
+			const label = key.startsWith('h:') ? names.get(key.slice(2)) : topicLabel(key);
+			if (!label) return;
+			const color = `#${this.colorFn(n).getHexString()}`;
+			const t = found.get(color);
+			if (t) t.count++;
+			else found.set(color, { label, color, count: 1 });
+		});
+		return [...found.values()].sort((x, y) => y.count - x.count).slice(0, MAX_LEGEND);
 	}
 
 	/** Share of each colour among the notes, biggest first (for the dial of a form). */
@@ -1011,16 +1110,16 @@ export class GraphController {
 
 	/** 星云天幕染色 = 当前配色前两组（无导入色时回退哈勃青/紫）；换主题/洗牌/导入后调用 */
 	private syncNebulaTint(): void {
-		const g = this.settings.colorGroups;
-		const a = g[0]?.color ?? '#46d4dc';
-		const b = g[1]?.color ?? g[0]?.color ?? '#9a7fe0';
+		const top = this.topics();
+		const a = top[0]?.color ?? '#46d4dc';
+		const b = top[1]?.color ?? top[0]?.color ?? '#9a7fe0';
 		this.renderer?.setNebulaTint(a, b);
 	}
 
 	/** 风格预设 = 辉光+力学+外观+星空+配色 成套切换（点击提交） */
 	applyStylePreset(p: StylePreset, fresh = false): void {
+		this.dropPreview();
 		if (!fresh) this.stashLook();
-		const formBefore = this.settings.look.form;
 		// a look comes back the way it was left, unless its defaults are asked for
 		const state: LookState = fresh ? p : (this.settings.lookOverrides[p.id] ?? p);
 		Object.assign(this.settings.bloom, state.bloom);
@@ -1028,7 +1127,6 @@ export class GraphController {
 		Object.assign(this.settings.look, state.look);
 		Object.assign(this.settings.space, state.space);
 		this.settings.showStarfield = state.starfield;
-		const newForm = formBefore !== this.settings.look.form;
 		this.settings.activePreset = p.id;
 		this.settings.surface = p.surface ?? 'space';
 		this.applySettings(); // 含 setStarfieldEnabled
@@ -1036,15 +1134,160 @@ export class GraphController {
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
 		// Imported per-note colors win: a preset must not repaint them with a palette.
 		if (theme && this.settings.colorTheme !== 'imported') this.applyColorTheme(theme); // 套用并持久化配色
-		this.relayout(false);
-		this.director?.setFramingElev(p.frameElevDeg ?? 18, p.frameSide, p.frameTurnDeg, p.swingDeg, p.frameZoom);
+		this.relayout(false, false);
+		this.frameLook(p);
 		if (this.settings.look.form !== 'none' && this.store.data.nodes.length > 0 && !this.store.data.clusters?.targets) new Notice(t('look.tooFew'));
-		if (newForm) this.recenter(); // another composition: look at it from its front
+		this.clearSelection();
+		this.playOpening();
 		this.saveSoon();
 	}
 
-	/** 悬停预设：即时预览「视觉」参数（辉光/外观/星空/配色），不持久、不重热布局（物理只在点击时提交） */
+	private frameLook(p: StylePreset | undefined): void {
+		this.director?.setFramingElev(p?.frameElevDeg ?? 18, p?.frameSide, p?.frameTurnDeg, p?.swingDeg, p?.frameZoom);
+	}
+
+	// ---------- openings and previews ----------
+
+	/** Settled places of looks without a form, so that they come back at once. */
+	private settledPlaces = new Map<string, Float32Array>();
+	private threadsDrawn = false;
+	private reframe = false;
+	private preview: { id: string; data: GraphData; positions: Float32Array; layout: LayoutEngine | null } | null = null;
+	private previewTimer = 0;
+
+	private drawThreads = (): void => {
+		this.renderer?.showForm();
+		this.threadsDrawn = !this.preview && !!this.store.data.clusters?.targets;
+	};
+
+	/** Notes glide from where they are to the places of the layout. */
+	private glideFrom(from: Float32Array): void {
+		this.renderer?.startMotion(1.1, (u, target, out) => placeGlide(from, target, u, out), this.drawThreads);
+		this.requestRender();
+	}
+
+	/** The look comes to life: its notes, its threads and its camera, each in its own way. */
+	private playOpening(): void {
+		const { renderer, director } = this;
+		if (!renderer || !director || this.store.data.nodes.length === 0) return;
+		const look = this.lookId();
+		const { seconds } = OPENINGS[look] ?? OPENINGS['minimal']!;
+		const from = renderer.shownPositions();
+		renderer.hideForm();
+		let stage: OpeningStage | null = null;
+		renderer.startMotion(seconds, (u, target, out) => {
+			stage ??= this.openingStage(target);
+			placeOpening(look, u, stage, out);
+			// no hard cut: the picture on screen dissolves into the first moment
+			const k = Math.min(u / 0.14, 1);
+			if (k < 1) for (let i = 0; i < out.length; i++) out[i] = from[i]! + (out[i]! - from[i]!) * k * k * (3 - 2 * k);
+		}, this.drawThreads);
+		const f = this.computeFraming();
+		director.setDistanceLimits(f.radius);
+		director.playEntrance(look, f.center, f.radius, seconds + 0.8, () => director.beginFocusOrbit(null));
+		this.reframe = !this.layout.isSettled() && !this.store.data.clusters?.targets;
+		this.shot = this.reducedMotion ? null : { elapsedMs: 0, durMs: seconds * 1000, fromBloom: this.settings.bloom.strength * 1.5 };
+		this.frameLoop?.resetClock();
+		this.requestRender();
+	}
+
+	private openingStage(target: Float32Array): OpeningStage {
+		const plan = this.store.data.clusters ?? this.topicPlan?.plan ?? null;
+		const count = this.store.data.nodes.length;
+		const f = this.computeFraming();
+		const turn = new Float32Array(count);
+		const rank = new Float32Array(count);
+		if (plan) {
+			const place = new Float32Array(plan.hubs.length);
+			plan.order.forEach((c, k) => (place[c] = (k + 1) / Math.max(plan.order.length, 1)));
+			const size = new Float32Array(plan.hubs.length);
+			const seen = new Float32Array(plan.hubs.length);
+			for (let i = 0; i < count; i++) size[plan.cluster[i]!]!++;
+			for (let i = 0; i < count; i++) {
+				const c = plan.cluster[i]!;
+				turn[i] = place[c]!;
+				rank[i] = plan.hubs[c] === i ? 0 : ++seen[c]! / Math.max(size[c]!, 1);
+			}
+		}
+		const hubs = new Set(plan?.hubs ?? []);
+		const middle = plan?.hubs[0] ?? -1;
+		const ways = new Map<number, Float32Array | null>();
+		return {
+			target, count, turn, rank,
+			centre: [f.center.x, f.center.y, f.center.z],
+			radius: f.radius,
+			axis: this.store.data.sculpture?.axis ?? [0, 1, 0],
+			parent: plan?.parent ?? new Int32Array(count).fill(-1),
+			isHub: (i) => hubs.has(i),
+			way: (i) => {
+				let w = ways.get(i);
+				if (w === undefined) ways.set(i, (w = middle >= 0 && count <= 6000 ? (this.renderer?.signalRoute(middle, i) ?? null) : null));
+				return w;
+			},
+			rnd: (i, salt) => hash32(`${salt}${i}`) / 4294967296,
+		};
+	}
+
+	/** Show the look itself: its places, threads, camera and movement, without touching the real layout or any setting. */
+	private showPreview(p: StylePreset): void {
+		const { renderer } = this;
+		if (!renderer || this.store.data.nodes.length === 0 || this.tour?.isRunning) return;
+		const from = renderer.shownPositions();
+		this.preview?.layout?.dispose();
+		const plan = this.planFrom(JSON.parse(JSON.stringify(this.settings.atlas)) as Atlas).plan;
+		const { nodes, links } = this.store.data;
+		const form = p.look.form;
+		const data: GraphData = { ...this.store.data, sculpture: null, clusters: p.physics.cluster > 0 || form !== 'none' ? plan : null };
+		if (form !== 'none' && plan) data.sculpture = buildForm({ form, links, ids: nodes.map((n) => n.id), degree: nodes.map((n) => n.degree), born: nodes.map((n) => n.born ?? 0) }, plan);
+		const known = data.clusters?.targets ?? this.settledPlaces.get(p.id);
+		const positions = (known ?? this.store.positions).slice();
+		let layout: LayoutEngine | null = null;
+		if (!known) {
+			try {
+				layout = new WorkerForceLayout();
+				layout.init(data, positions, this.currentLayoutParams(p, data.clusters), 0.7);
+			} catch {
+				layout = null; // no worker here: the preview shows light and colours only
+			}
+		}
+		this.preview = { id: p.id, data, positions, layout };
+		renderer.hideForm();
+		renderer.refreshAttributes(data);
+		renderer.usePositions(positions);
+		this.glideFrom(from);
+		this.applyCruise();
+		this.frameLook(p);
+		if (this.selected < 0) this.returnToCentre();
+	}
+
+	/** Forget the preview without a movement (another one follows at once). */
+	private dropPreview(): boolean {
+		window.clearTimeout(this.previewTimer);
+		const { preview, renderer } = this;
+		if (!preview) return false;
+		preview.layout?.dispose();
+		this.preview = null;
+		renderer?.hideForm();
+		renderer?.refreshAttributes(this.store.data);
+		renderer?.usePositions(this.store.positions);
+		return true;
+	}
+
+	/** The pointer rests on a look: first its light and colours, a moment later the look itself. */
 	previewStylePreset(preset: StylePreset): void {
+		window.clearTimeout(this.previewTimer);
+		if (preset.id === this.settings.activePreset) {
+			this.endStylePreview();
+			return;
+		}
+		this.previewTimer = window.setTimeout(() => {
+			const p = { ...preset, ...this.settings.lookOverrides[preset.id] };
+			this.previewLight(preset);
+			this.showPreview(p);
+		}, 160);
+	}
+
+	private previewLight(preset: StylePreset): void {
 		const p: StylePreset = { ...preset, ...this.settings.lookOverrides[preset.id] }; // what a click would give
 		const r = this.renderer;
 		if (!r) return;
@@ -1059,18 +1302,32 @@ export class GraphController {
 		r.setSpace(p.space); // 星云染色沿用已烘焙纹理（悬停不重烘焙，点击提交才换色）
 		const theme = COLOR_THEMES.find((t) => t.id === p.theme);
 		if (theme && this.settings.colorTheme !== 'imported' && this.settings.colorGroups.length > 0) {
-			const colors = this.themeColors(theme);
-			const temp = this.settings.colorGroups.map((g, i) => ({ ...g, color: colors[i % colors.length] ?? g.color }));
-			this.applyColorFn(makeNodeColorFn(temp));
+			this.applyColorFn(this.themedGroups(theme));
 			r.recolor();
 		}
 	}
 
 	/** 结束预览：把「视觉」参数还原到已提交的设置 */
-	endStylePreview(): void {
+	endStylePreview(glide = true): void {
+		window.clearTimeout(this.previewTimer);
+		if (!glide) return this.finishPreview(false);
+		// moving on to the next card must not bounce back in between
+		this.previewTimer = window.setTimeout(() => this.finishPreview(true), 140);
+	}
+
+	private finishPreview(glide: boolean): void {
 		const r = this.renderer;
 		if (!r) return;
 		const s = this.settings;
+		const from = r.shownPositions();
+		if (this.dropPreview()) {
+			this.applyCruise();
+			this.frameLook(this.lookById(s.activePreset));
+			if (glide) {
+				this.glideFrom(from);
+				if (this.selected < 0) this.returnToCentre();
+			}
+		}
 		r.setBloomParams(s.bloom);
 		r.setNodeScale(s.look.nodeSize);
 		r.setLinkOpacity(s.look.linkOpacity);
@@ -1245,13 +1502,13 @@ export class GraphController {
 		const tmp = new Vector3();
 		const center = new Vector3();
 		const pin = this.settings.cruisePivot === 'node' ? this.resolvePivotNodeIndex() : -1;
-		if (pin >= 0) r.nodePosition(pin, center);
+		if (pin >= 0) r.restPosition(pin, center);
 		else {
-			for (let i = 0; i < n; i++) center.add(r.nodePosition(i, tmp));
+			for (let i = 0; i < n; i++) center.add(r.restPosition(i, tmp));
 			center.divideScalar(n);
 		}
 		const dists = new Float64Array(n);
-		for (let i = 0; i < n; i++) dists[i] = r.nodePosition(i, tmp).distanceTo(center);
+		for (let i = 0; i < n; i++) dists[i] = r.restPosition(i, tmp).distanceTo(center);
 		dists.sort(); // 定型数组默认按数值升序
 		const idx = Math.min(n - 1, Math.floor(n * 0.95));
 		this.fitRadius = Math.max(dists[idx] ?? this.graphRadius, this.graphRadius * 0.3);
@@ -1315,58 +1572,73 @@ export class GraphController {
 		return true;
 	}
 
-	/** 应用配色主题：按序染给现有颜色组（无组则按节点数从顶层文件夹生成） */
+	/** The user's groups in the colours of a theme: one colour per topic, never two topics in the same one. */
+	private themedGroups(theme: ColorTheme): ColorGroup[] {
+		const palette = this.themeColors(theme);
+		const count = new Map<string, number>();
+		for (const g of this.settings.colorGroups) count.set(g.color, (count.get(g.color) ?? 0) + 1);
+		const next = new Map<string, string>();
+		[...count].sort((a, b) => b[1] - a[1]).forEach(([color], i) => {
+			next.set(color, palette[i] ?? (theme.id === 'mono' ? palette[i % palette.length]! : pickColor([...next.values()])));
+		});
+		return this.settings.colorGroups.map((g) => ({ ...g, color: next.get(g.color) ?? g.color }));
+	}
+
+	/** Colour theme for all topics, the ones that will come included. */
 	applyColorTheme(theme: ColorTheme): void {
-		let groups = this.settings.colorGroups;
-		if (groups.length === 0) {
-			const byFolder = new Map<string, number>();
-			for (const n of this.store.data.nodes) {
-				if (n.folderTop && !n.unresolved && !n.tag) byFolder.set(n.folderTop, (byFolder.get(n.folderTop) ?? 0) + 1);
-			}
-			groups = [...byFolder.entries()]
-				.sort((a, b) => b[1] - a[1])
-				.slice(0, 9)
-				.map(([folder]) => ({ query: `path:${folder}`, color: '#9aa4b2' }));
-			this.settings.colorGroups = groups;
-		}
-		const colors = this.themeColors(theme);
-		groups.forEach((g, i) => (g.color = colors[i % colors.length] ?? g.color));
+		this.settings.colorGroups = this.themedGroups(theme);
 		this.settings.colorTheme = theme.id;
-		this.applyColorFn(makeNodeColorFn(groups));
-		this.renderer?.recolor();
-		this.syncNebulaTint();
+		for (const topic of Object.values(this.settings.atlas.topics)) delete topic.c;
+		this.recolorTopics();
+	}
+
+	toggleMotion(): void {
+		this.panel?.setCruise(!this.settings.cruise);
+	}
+
+	nextLook(): void {
+		const all = [...STYLE_PRESETS, ...this.settings.customPresets];
+		const p = all[(all.findIndex((x) => x.id === this.settings.activePreset) + 1) % all.length];
+		if (!p) return;
+		this.applyStylePreset(p);
+		this.panel?.refreshAll();
+	}
+
+	stepBrightness(dir: 1 | -1): void {
+		const { min, max } = BRIGHTNESS;
+		this.settings.brightness = Math.min(max, Math.max(min, Math.round((this.settings.brightness + dir * 0.1) * 100) / 100));
+		this.renderer?.setBrightness(this.settings.brightness);
+		this.panel?.refreshAll();
+		this.requestRender();
 		this.saveSoon();
 	}
 
-	/** 手动触发创世动画（坐标未沉降时给提示） */
+	/** The opening of the look once more. */
 	playRevealManually(): void {
-		if (!this.layout.isSettled()) {
-			new Notice(t('notice.notSettled'));
-			return;
-		}
-		this.renderer?.playReveal();
-		this.frameLoop?.resetClock();
-		this.requestRender();
+		this.endStylePreview(false);
+		this.clearSelection();
+		this.playOpening();
 	}
 
 	/** 在已导入的颜色组之间洗牌（同组不变，颜色互换） */
 	shuffleColors(): void {
 		const groups = this.settings.colorGroups;
-		if (groups.length < 2) {
+		const topics = Object.values(this.settings.atlas.topics).filter((x) => x.c);
+		const colors = [...new Set([...groups.map((g) => g.color), ...topics.map((x) => x.c!)])];
+		if (colors.length < 2) {
 			new Notice(t('notice.needImport'));
 			return;
 		}
-		const colors = groups.map((g) => g.color);
-		for (let i = colors.length - 1; i > 0; i--) {
+		const mixed = [...colors];
+		for (let i = mixed.length - 1; i > 0; i--) {
 			const j = Math.floor(Math.random() * (i + 1));
-			[colors[i], colors[j]] = [colors[j]!, colors[i]!];
+			[mixed[i], mixed[j]] = [mixed[j]!, mixed[i]!];
 		}
-		groups.forEach((g, i) => (g.color = colors[i] ?? g.color));
+		const to = new Map(colors.map((c, i) => [c, mixed[i]!]));
+		for (const g of groups) g.color = to.get(g.color) ?? g.color;
+		for (const x of topics) x.c = to.get(x.c!) ?? x.c;
 		this.settings.colorTheme = 'custom';
-		this.applyColorFn(makeNodeColorFn(groups));
-		this.renderer?.recolor();
-		this.syncNebulaTint();
-		this.saveSoon();
+		this.recolorTopics();
 	}
 
 	private tokenCache: { key: string; tokens: VisualTokens } | null = null;
@@ -1462,11 +1734,8 @@ export class GraphController {
 		this.settings.colorGroups = groups;
 		this.settings.colorTheme = 'imported';
 		this.store.setColorGroupsNeedTags(colorGroupsNeedTags(groups));
-		this.applyColorFn(makeNodeColorFn(groups));
-		this.renderer?.recolor();
-		this.syncNebulaTint();
+		this.recolorTopics();
 		this.panel?.refreshAll();
-		this.saveSoon();
 		if (notify) new Notice(t('notice.imported', { n: groups.length }));
 	}
 
@@ -1819,7 +2088,7 @@ export class GraphController {
 		const node = this.indexOfPath(ev.path);
 		if (node < 0) return;
 		this.requestRender();
-		this.pulses.push({ node, lane: ev.lane, color: ev.color, linkedToPrev: ev.linkedToPrev, writes: ev.op !== undefined && ev.op !== 'read' && ev.op !== 'search', style: readPulseStyle(api) });
+		this.pulses.push({ node, lane: ev.lane, color: ev.color, linkedToPrev: ev.linkedToPrev, writes: ev.op !== undefined && ev.op !== 'read' && ev.op !== 'search', style: readPulseStyle(api, this.lookId()) });
 	}
 
 	// ---------- 可见性暂停 ----------
@@ -1894,8 +2163,8 @@ export class GraphController {
 			},
 			onCruiseMode: (mode) => {
 				this.settings.cruiseMode = mode;
-				if (this.director) this.director.cruiseMode = mode;
-				this.requestRender();
+				this.applyCruise();
+				this.restartCruise();
 				this.saveSoon();
 			},
 			onCruisePivot: (pivot) => {
@@ -2001,6 +2270,17 @@ export class GraphController {
 				this.requestRender();
 				this.saveSoon();
 			},
+			onBrightness: () => {
+				this.renderer?.setBrightness(this.settings.brightness);
+				this.requestRender();
+				this.saveSoon();
+			},
+			onColorSpread: () => {
+				this.applyColorFn();
+				this.renderer?.recolor();
+				this.requestRender();
+				this.saveSoon();
+			},
 			onResetLooks: (all) => this.resetLooks(all),
 			onExportLooks: (i) => this.exportLooks(i),
 			onImportLooks: (text) => this.importLooks(text),
@@ -2036,6 +2316,9 @@ export class GraphController {
 				const plain = this.lookById(DEFAULT_SETTINGS.activePreset);
 				this.settings.lookOverrides = {};
 				this.settings.backdrop = DEFAULT_SETTINGS.backdrop;
+				this.settings.brightness = DEFAULT_SETTINGS.brightness;
+				this.settings.colorSpread = DEFAULT_SETTINGS.colorSpread;
+				this.settings.colorBlind = DEFAULT_SETTINGS.colorBlind;
 				this.settings.cruise = DEFAULT_SETTINGS.cruise;
 				this.settings.cruiseSpeed = DEFAULT_SETTINGS.cruiseSpeed;
 				this.settings.cruiseMode = DEFAULT_SETTINGS.cruiseMode;
@@ -2050,6 +2333,8 @@ export class GraphController {
 				this.tokenCache = null;
 				this.pivotCentroidAt = 0;
 				if (plain) this.applyStylePreset(plain, true);
+				this.applyColorFn();
+				this.renderer?.recolor();
 				if (this.director) {
 					this.applyCruise();
 					this.director.resetCruiseAnchor();
@@ -2136,8 +2421,7 @@ export class GraphController {
 			this.store.setFilterQuery(s.filterQuery);
 			this.store.setColorGroupsNeedTags(colorGroupsNeedTags(s.colorGroups));
 		});
-		this.applyColorFn();
-		this.renderer?.recolor();
+		this.recolorTopics();
 		this.applyTagLens();
 		this.panel?.refreshAll();
 	}
@@ -2283,7 +2567,8 @@ export class GraphController {
 		this.maskEl = null;
 		this.emptyEl?.remove();
 		this.emptyEl = null;
-		this.restartLayoutAfterReveal = false;
+		this.preview?.layout?.dispose();
+		this.preview = null;
 		this.overlay?.dispose();
 		this.overlay = null;
 		this.pulses?.dispose();

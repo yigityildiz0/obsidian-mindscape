@@ -7,6 +7,7 @@ export interface FileRecord {
 	path: string;
 	basename: string;
 	size?: number; // 字节
+	born?: number; // creation time in ms
 	tags?: string[]; // getAllTags 结果（带 # 前缀，含 frontmatter+正文）；仅 includeTags 时用
 }
 
@@ -58,6 +59,7 @@ export function buildGraph(
 			inDegree: 0,
 			outDegree: 0,
 			fileSize: f.size ?? 0,
+			born: f.born ?? 0,
 			tags: opts.includeTags ? [...new Set(f.tags ?? [])] : [],
 			unresolved: false,
 			tag: false,

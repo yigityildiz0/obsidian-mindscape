@@ -1,16 +1,22 @@
-import { CatmullRomCurve3, PerspectiveCamera, Spherical, Vector3 } from 'three';
+import { CatmullRomCurve3, PerspectiveCamera, Quaternion, Spherical, Vector3 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CRUISE, DRAG_THRESHOLD_PX, FLY_TO } from '../constants';
 import type { CruiseMode } from '../settings';
 import type { ControlScheme, DragModifiers } from './controlScheme';
 import { dragMode, orbitControlsMapping } from './controlScheme';
 import { progress01, safeFrameSeconds } from '../timing/frameClock';
+import { applyPose, entranceOf, reelFor, REST, sampleReel, type Pose, type Reel, type Stage } from './motion';
 
 function easeInOutCubic(t: number): number {
 	return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 const WORLD_UP = new Vector3(0, 1, 0);
+const IDENTITY = new Quaternion();
+/** Sequence seconds per second at speed 1. */
+const REEL_PACE = 0.5;
+/** How fast a turned picture stands upright again once the user takes over (per second). */
+const LEVEL_RATE = 4;
 const BANK_MAX = 0.6; // 飞掠最大侧倾（弧度，~34°）
 // 取景余量：相机竖直 FOV 恰好容下节点云球半径后，再乘该系数留出四周留白（>1 = 更远的全局视角）
 const FRAMING_MARGIN = 1.12;
@@ -82,6 +88,16 @@ export class CameraDirector {
 	cruiseSpeed = 1;
 	/** Rotation axis / direction mode for auto-orbit (zero extra draw calls or allocations). */
 	cruiseMode: CruiseMode = 'horizontal';
+	/** Which look's own sequence 'cinema' plays, and the axis 'spin' turns around. */
+	motionLook = 'minimal';
+	readonly motionAxis = new Vector3(0, 1, 0);
+	/** Turn of the picture right now: a sky that takes it over stands still behind it. */
+	readonly pictureTurn = new Quaternion();
+	private stage: Stage = { offset: new Vector3(), axis: this.motionAxis, radius: 1 };
+	private stageTarget = new Vector3();
+	private stageShift = new Vector3();
+	private pose: Pose = { ...REST };
+	private reel: Reel | null = null;
 	/** Optional dynamic pivot resolver for auto-orbit (zero allocations; writes into `out`). */
 	resolvePivot: ((out: Vector3) => boolean) | null = null;
 	/** 巡游进行中：即便用户关了巡航，也强制环绕（每腿飞达后有明显运动） */
@@ -169,6 +185,7 @@ export class CameraDirector {
 	/** Sane zoom limits derived from the graph radius (never inside a node, never lost in space). */
 	setDistanceLimits(fitRadius: number): void {
 		const r = Math.max(fitRadius, 1);
+		this.stage.radius = r;
 		this.controls.minDistance = Math.min(Math.max(r * 0.02, 1), 20);
 		this.controls.maxDistance = Math.max(r * 12, 400);
 	}
@@ -193,12 +210,14 @@ export class CameraDirector {
 		this.disturbed = true;
 		this.tween = null; // 任何输入打断飞行（停在当前位置，不跳变）
 		this.path = null; // 任何输入也打断巡游路径
+		this.entrance = null;
 		this.focusOrbitActive = false;
 	}
 
 	/** A click or another sign of attention: stop turning and start counting the quiet time again. */
 	pause(): void {
 		this.idleMs = 0;
+		if (this.reel && this.cruiseAnchor) this.disturbed = true; // stopped in the middle of a shot: glide back before the next one
 		this.cruiseAnchor = null;
 		this.asleepSince = null;
 	}
@@ -210,7 +229,7 @@ export class CameraDirector {
 
 	/** Milliseconds until the camera takes over again; 0 = nothing is pending, Infinity = it never will. */
 	get waitMs(): number {
-		if (!this.drifting || this.path || this.tween || this.pressed.size > 0) return 0;
+		if (!this.drifting || this.path || this.tween || this.entrance || this.pressed.size > 0) return 0;
 		return Math.max(this.quietDelay - this.idleMs, 0);
 	}
 
@@ -238,8 +257,13 @@ export class CameraDirector {
 		return this.tourActive || (this.reducedMotion !== true && (this.cruiseEnabled || this.focusOrbitActive));
 	}
 
+	/** Nobody has moved the camera since it was framed. */
+	get untouched(): boolean {
+		return !this.disturbed && this.pressed.size === 0;
+	}
+
 	get animating(): boolean {
-		return this.path !== null || this.tween !== null || this.pressed.size > 0 || (this.drifting && this.idleMs >= this.quietDelay);
+		return this.entrance !== null || this.path !== null || this.tween !== null || this.pressed.size > 0 || (this.drifting && this.idleMs >= this.quietDelay);
 	}
 
 	/** 是否正在跑一段巡游路径（TourDirector 据此决定何时发下一腿） */
@@ -286,6 +310,7 @@ export class CameraDirector {
 	/** 外部（如渲染循环兜底）安全清除进行中的路径/补间，恢复水平地平线；不触发 onDone。 */
 	cancelMotion(): void {
 		this.path = null;
+		this.entrance = null;
 		this.tween = null;
 		this.camera.up.set(0, 1, 0);
 	}
@@ -438,6 +463,39 @@ export class CameraDirector {
 	/** Share of the pane width the panel and the buttons leave free. */
 	visibleShare = 1;
 
+	private entrance: { from: Pose; elapsedMs: number; durMs: number; onDone?: () => void } | null = null;
+
+	/** Opening shot of a look: from its own starting point to the framing, in one breath. Any input ends it. */
+	playEntrance(look: string, center: Vector3, fitRadius: number, seconds: number, onDone?: () => void): void {
+		if (this.reducedMotion ?? prefersReducedMotion(this.dom.ownerDocument.defaultView ?? activeWindow)) return this.resetView(center, fitRadius, onDone);
+		this.tween = null;
+		this.path = null;
+		this.cruiseAnchor = null;
+		this.reel = null;
+		this.stage.offset.copy(this.framingPosition(center, fitRadius)).sub(center);
+		this.stage.radius = Math.max(fitRadius, 1);
+		this.stageTarget.copy(center);
+		this.entrance = { from: entranceOf(look), elapsedMs: 0, durMs: seconds * 1000 };
+		if (onDone) this.entrance.onDone = onDone;
+	}
+
+	private stepEntrance(frameMs: number): void {
+		const e = this.entrance!;
+		e.elapsedMs += frameMs;
+		const t = progress01(e.elapsedMs, e.durMs);
+		const k = 1 - Math.pow(1 - easeInOutCubic(t), 1.5);
+		for (const c of Object.keys(REST) as (keyof Pose)[]) this.pose[c] = e.from[c] + (REST[c] - e.from[c]) * k;
+		applyPose(this.stage, this.pose, this.tmpOffset, this.camera.up, this.stageShift);
+		this.pictureTurn.setFromAxisAngle(this.motionAxis, this.pose.spin);
+		this.controls.target.copy(this.stageTarget).add(this.stageShift);
+		this.camera.position.copy(this.controls.target).add(this.tmpOffset);
+		this.camera.lookAt(this.controls.target);
+		if (t < 1) return;
+		this.entrance = null;
+		this.idleMs = 0;
+		e.onDone?.();
+	}
+
 	setInitialFraming(center: Vector3, fitRadius: number): void {
 		this.camera.position.copy(this.framingPosition(center, fitRadius));
 		this.controls.target.copy(center);
@@ -502,6 +560,7 @@ export class CameraDirector {
 	}
 
 	private startTween(toPos: Vector3, toTarget: Vector3, durMs: number, onDone?: () => void): void {
+		this.entrance = null;
 		const win = this.dom.ownerDocument.defaultView ?? activeWindow;
 		this.tween = {
 			elapsedMs: 0,
@@ -519,10 +578,15 @@ export class CameraDirector {
 		// 相机运动只累计帧间隔，不使用 rAF 的绝对时间戳。弹出窗口可有不同的
 		// performance.timeOrigin；绝对时间混用会产生负进度并把相机外插到远处（#14）。
 		void now;
+		const turned = this.cruising && this.reel !== null;
 		this.cruising = false;
 		const frameS = safeFrameSeconds(animationDeltaS);
 		const motionFrameS = safeFrameSeconds(motionDeltaS);
 		const frameMs = frameS * 1000;
+		if (this.entrance) {
+			this.stepEntrance(frameMs);
+			return false;
+		}
 		if (this.path) {
 			const pt = this.path;
 			pt.elapsedMs += frameMs;
@@ -575,6 +639,8 @@ export class CameraDirector {
 			return false;
 		}
 
+		if (!turned || this.tween) this.level(frameS);
+
 		if (this.tween) {
 			const tw = this.tween;
 			tw.elapsedMs += frameMs;
@@ -603,13 +669,19 @@ export class CameraDirector {
 			this.cruising = true;
 			// 0→满速渐起，无顿挫
 			const ramp = Math.min(Math.max((this.idleMs - this.quietDelay) / CRUISE.rampUpMs, 0), 1);
+			const reel = this.focusOrbitActive && this.cruiseMode === 'cinema' ? null : reelFor(this.cruiseMode, this.motionLook);
+			if (reel !== this.reel) this.cruiseAnchor = null;
+			this.reel = reel;
+			const centre = reel && this.cruiseAnchor ? this.stageTarget : this.controls.target;
 			if (this.resolvePivot?.(this.tmpPivot)) {
 				const k = Math.min(1, 1 - Math.exp(-Math.max(frameS, 0.001) * 5));
-				this.controls.target.lerp(this.tmpPivot, k);
+				centre.lerp(this.tmpPivot, k);
 			}
 			if (!this.cruiseAnchor) {
 				this.tmpOffset.copy(this.camera.position).sub(this.controls.target);
 				this.cruiseAnchor = this.cruiseAnchorStorage.setFromVector3(this.tmpOffset);
+				this.stage.offset.copy(this.tmpOffset);
+				this.stageTarget.copy(this.controls.target);
 				this.cruiseT = 0;
 				this.cruiseDir = 1;
 				// 邻居密集方向 → 选择能更早扫过该侧的旋转方向
@@ -636,12 +708,20 @@ export class CameraDirector {
 			this.cruiseT += frameS * ramp;
 			const t = this.cruiseT;
 			const a = this.cruiseAnchor;
+			if (reel) {
+				applyPose(this.stage, sampleReel(reel, t * this.cruiseSpeed * REEL_PACE, this.pose), this.tmpOffset, this.camera.up, this.stageShift);
+				this.pictureTurn.setFromAxisAngle(this.motionAxis, this.pose.spin);
+				this.controls.target.copy(this.stageTarget).add(this.stageShift);
+				this.camera.position.copy(this.controls.target).add(this.tmpOffset);
+				this.camera.lookAt(this.controls.target);
+				return true;
+			}
 			const w = CRUISE.angularSpeed * this.cruiseSpeed;
 			const breath = 1 + CRUISE.radiusBreath * Math.sin((2 * Math.PI * t) / CRUISE.radiusPeriodS);
 			const radius = a.radius * breath;
 			const mode = this.cruiseMode;
 
-			if (this.swing > 0 && !this.focusOrbitActive) {
+			if (this.swing > 0 && !this.focusOrbitActive && (mode === 'horizontal' || mode === 'horizontal-rev')) {
 				// slow pendulum around the front of the picture, a little up and down with it
 				const k = w * t * 0.55;
 				this.tmpSph.radius = radius;
@@ -709,6 +789,31 @@ export class CameraDirector {
 
 		this.controls.update();
 		return false;
+	}
+
+	/** The horizon comes back softly after a turned or tilted shot. */
+	private level(dt: number): void {
+		const up = this.camera.up;
+		if (up.y > 0.99999) {
+			if (up.y !== 1) up.copy(WORLD_UP);
+			this.pictureTurn.identity();
+			return;
+		}
+		const k = 1 - Math.exp(-LEVEL_RATE * dt);
+		this.pictureTurn.slerp(IDENTITY, k);
+		// both ups as seen by the camera: roll by a part of the angle between them, whichever way is shorter
+		const view = this.tmpDir.copy(this.controls.target).sub(this.camera.position).normalize();
+		const flat = this.tmpMove.copy(WORLD_UP).addScaledVector(view, -view.y);
+		const now = this.tmpRight.copy(up).addScaledVector(view, -up.dot(view));
+		if (flat.lengthSq() < 1e-6 || now.lengthSq() < 1e-6) {
+			up.copy(WORLD_UP);
+			return;
+		}
+		flat.normalize();
+		now.normalize();
+		const angle = Math.atan2(this.tmpPivot.crossVectors(now, flat).dot(view), now.dot(flat));
+		if (Math.abs(angle) < 0.002) up.copy(WORLD_UP);
+		else up.copy(now).applyAxisAngle(view, angle * k);
 	}
 
 	dispose(): void {

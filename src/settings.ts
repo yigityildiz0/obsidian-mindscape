@@ -4,6 +4,7 @@ import { isControlScheme } from './interactions/controlScheme';
 import { QUALITY_PREFS, type QualityPref } from './quality/tiers';
 import { LANGS, type LangPref } from './i18n';
 import { FORMS, type FormId } from './layout/forms';
+import { emptyAtlas, readAtlas, type Atlas } from './layout/atlas';
 import type { StylePreset } from './render/stylePresets';
 
 /** Quality settings schema: 2 = Low/Balanced/High/Ultra (1.1). Absent = the old high/low pair. */
@@ -102,8 +103,8 @@ export type ThemeMode = 'soft-dark' | 'oled' | 'light' | 'tinted-light';
 export const THEME_MODES: readonly ThemeMode[] = ['soft-dark', 'oled', 'light', 'tinted-light'];
 
 /** Auto-orbit axis/direction mode (zero extra GPU cost). */
-export type CruiseMode = 'horizontal' | 'horizontal-rev' | 'vertical' | 'diagonal' | 'auto';
-export const CRUISE_MODES: readonly CruiseMode[] = ['horizontal', 'horizontal-rev', 'vertical', 'diagonal', 'auto'];
+export type CruiseMode = 'cinema' | 'spin' | 'spiral' | 'drone' | 'crane' | 'dolly' | 'figure8' | 'pendulum' | 'breathe' | 'horizontal' | 'horizontal-rev' | 'vertical' | 'diagonal' | 'auto';
+export const CRUISE_MODES: readonly CruiseMode[] = ['cinema', 'spin', 'spiral', 'drone', 'crane', 'dolly', 'figure8', 'pendulum', 'breathe', 'horizontal', 'horizontal-rev', 'vertical', 'diagonal', 'auto'];
 
 /** Pivot point used as the center of auto-orbit rotation. */
 export type CruisePivot = 'center' | 'selected' | 'node';
@@ -215,7 +216,17 @@ export interface GalaxySettings {
 	labelScale: number;
 	/** 沉降坐标缓存：暖启动用（id → [x,y,z]） */
 	positionCache: Record<string, [number, number, number]>;
+	/** Overall light of threads, links, notes and glow (BRIGHTNESS); agent signals keep theirs. */
+	brightness: number;
+	/** How far similar topic colours are pulled apart, 0–1. */
+	colorSpread: number;
+	/** Tell colours apart by lightness and blue-yellow too (red-green blindness). */
+	colorBlind: boolean;
+	/** What the graph remembers so that it keeps its shape while the vault grows. */
+	atlas: Atlas;
 }
+
+export const BRIGHTNESS = { min: 0.3, max: 1.7, step: 0.05 } as const;
 
 // New installs start with the Minimal look (stylePresets.ts, 'minimal')
 export const DEFAULT_SETTINGS: GalaxySettings = {
@@ -223,10 +234,10 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	physics: { repel: 120, linkDistance: 30, linkStrength: 0.8, centerPull: 0.01, flatten: 0, coreGravity: 0, spiral: 0, cortex: 0, cluster: 0.8 },
 	look: { nodeSize: 1.25, linkOpacity: 0.2, linkCurve: 0.18, twinkle: 0, sizeBy: 'degree', nodeStyle: 'core', linkFocus: 0.75, depth: 0.55, form: 'none', fibres: 0.9, motion: 1 },
 	space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
-	// Idle cruise is off for new installs; mergeSettings keeps a saved value (existing users keep theirs).
-	cruise: false,
+	// Every look moves in its own way from the start; a saved choice stays as it is.
+	cruise: true,
 	cruiseSpeed: 1,
-	cruiseMode: 'horizontal',
+	cruiseMode: 'cinema',
 	cruisePivot: 'center',
 	cruisePivotNode: '',
 	resumeDelayS: 6,
@@ -272,6 +283,10 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	followActive: false,
 	labelScale: 1,
 	positionCache: {},
+	brightness: 1,
+	colorSpread: 0,
+	colorBlind: false,
+	atlas: emptyAtlas(),
 };
 
 /** Looks of earlier versions that were too close to another one. */
@@ -444,6 +459,10 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 				: d.cruisePivotNode,
 		resumeDelayS: Math.min(Math.max(num(sv.resumeDelayS, d.resumeDelayS), RESUME_DELAY.min), RESUME_DELAY.never),
 		cruiseFps: CRUISE_FPS.includes(sv.cruiseFps as CruiseFps) ? (sv.cruiseFps as CruiseFps) : d.cruiseFps,
+		brightness: Math.min(Math.max(num(sv.brightness, d.brightness), BRIGHTNESS.min), BRIGHTNESS.max),
+		colorSpread: Math.min(Math.max(num(sv.colorSpread, d.colorSpread), 0), 1),
+		colorBlind: sv.colorBlind === true,
+		atlas: readAtlas(sv.atlas),
 		pinHalo: typeof sv.pinHalo === 'boolean' ? sv.pinHalo : d.pinHalo,
 		themeMode: THEME_MODES.includes((sv as Record<string, unknown>)['themeMode'] as ThemeMode)
 			? ((sv as Record<string, unknown>)['themeMode'] as ThemeMode)
@@ -560,6 +579,7 @@ export function resetSettings(s: GalaxySettings): GalaxySettings {
 		language: s.language,
 		customPresets: s.customPresets,
 		positionCache: s.positionCache,
+		atlas: s.atlas,
 		galaxyImportOffered: s.galaxyImportOffered,
 		hintsSeen: s.hintsSeen,
 	});
