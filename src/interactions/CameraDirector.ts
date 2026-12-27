@@ -91,6 +91,12 @@ export class CameraDirector {
 	/** 初始/回总览取景仰角（度）：盘类预设俯视看臂（~50°），默认 18° */
 	private framingElevDeg = 18;
 	private framingSide = 0.35;
+	private framingTurnDeg = 0;
+	private framingZoom = 1;
+	/** A look with a front: the rotation swings this far to either side (radians) instead of going around. 0 = full turns. */
+	private swing = 0;
+	/** The mouse button is held in a drag: the view belongs to the user, however long it takes. */
+	private held = false;
 
 	private controls: OrbitControls;
 	private tween: Tween | null = null;
@@ -205,7 +211,7 @@ export class CameraDirector {
 	/** Milliseconds until the camera takes over again; 0 = nothing is pending, Infinity = it never will. */
 	get waitMs(): number {
 		if (!this.drifting || this.path || this.tween || this.pressed.size > 0) return 0;
-		return Math.max(this.resumeDelayMs - this.idleMs, 0);
+		return Math.max(this.quietDelay - this.idleMs, 0);
 	}
 
 	/** The frame loop stops drawing while the camera only waits; the time asleep still counts as quiet time. */
@@ -223,12 +229,17 @@ export class CameraDirector {
 	 * a tween or path, held fly keys, or cruise / tour / focus orbit (running or waiting to resume).
 	 */
 	/** The camera moves on its own. Reduced motion keeps only the tour, which the user starts explicitly. */
+	/** Circling a clicked note or a tour is asked for on its own: "never return" does not stop it. */
+	private get quietDelay(): number {
+		return this.focusOrbitActive || this.tourActive ? Math.min(this.resumeDelayMs, CRUISE.resumeDelayMs) : this.resumeDelayMs;
+	}
+
 	private get drifting(): boolean {
 		return this.tourActive || (this.reducedMotion !== true && (this.cruiseEnabled || this.focusOrbitActive));
 	}
 
 	get animating(): boolean {
-		return this.path !== null || this.tween !== null || this.pressed.size > 0 || (this.drifting && this.idleMs >= this.resumeDelayMs);
+		return this.path !== null || this.tween !== null || this.pressed.size > 0 || (this.drifting && this.idleMs >= this.quietDelay);
 	}
 
 	/** 是否正在跑一段巡游路径（TourDirector 据此决定何时发下一腿） */
@@ -313,9 +324,13 @@ export class CameraDirector {
 		};
 		const onMove = (e: PointerEvent) => {
 			readMods(e); // 修饰键实时读取：拖动中按下/松开 Shift 立即切换平移/环绕
-			if (e.buttons === 0) return; // 未按住不算拖动
+			if (e.buttons === 0) {
+				this.held = false; // released where no event reached us
+				return; // 未按住不算拖动
+			}
 			if (!dragging && Math.hypot(e.clientX - downX, e.clientY - downY) > DRAG_THRESHOLD_PX) {
 				dragging = true;
+				this.held = true;
 				this.markInput(); // 拖动确立 → 接管相机、停环绕（OrbitControls 每帧读当前机位，无跳变）
 				this.dom.addClass('is-dragging');
 			}
@@ -327,6 +342,7 @@ export class CameraDirector {
 		const onUp = (e: PointerEvent) => {
 			if (drag && drag.pointerId !== e.pointerId) return;
 			drag = null;
+			this.held = false;
 			this.dom.removeClass('is-dragging');
 		};
 		const onEnter = () => {
@@ -429,9 +445,14 @@ export class CameraDirector {
 	}
 
 	/** 盘类预设俯视看臂：设更高仰角（applyStylePreset / 启动时按预设设置） */
-	setFramingElev(deg: number, side = 0.35): void {
+	setFramingElev(deg: number, side = 0.35, turnDeg = 0, swingDeg = 0, zoom = 1): void {
+		this.framingZoom = zoom;
 		this.framingElevDeg = deg;
 		this.framingSide = side;
+		this.framingTurnDeg = turnDeg;
+		const swing = (swingDeg * Math.PI) / 180;
+		if (swing !== this.swing) this.cruiseAnchor = null;
+		this.swing = swing;
 	}
 
 	/**
@@ -442,10 +463,10 @@ export class CameraDirector {
 		const half = (this.camera.fov * Math.PI) / 360;
 		// a narrow or partly covered pane is limited by its width, not its height
 		const tight = Math.min(half, Math.atan(Math.tan(half) * this.camera.aspect * this.visibleShare));
-		const dist = (Math.max(fitRadius, 1) / Math.sin(tight)) * FRAMING_MARGIN;
+		const dist = (Math.max(fitRadius, 1) / Math.sin(tight)) * (FRAMING_MARGIN / this.framingZoom);
 		const elev = (this.framingElevDeg * Math.PI) / 180;
 		// 视线方向：仰角 + 轻微 z 偏移取 3/4 视角看出深度；单位化后乘距离，再落到质心上
-		return new Vector3(Math.cos(elev), Math.sin(elev), this.framingSide).normalize().multiplyScalar(dist).add(center);
+		return new Vector3(Math.cos(elev), Math.sin(elev), this.framingSide).normalize().applyAxisAngle(WORLD_UP, (this.framingTurnDeg * Math.PI) / 180).multiplyScalar(dist).add(center);
 	}
 
 	/** R/回中心：平滑回总览（绕质心 center，居中不偏） */
@@ -460,9 +481,9 @@ export class CameraDirector {
 	beginFocusOrbit(densityDir: Vector3 | null, force = false): void {
 		this.pendingDensityDir = densityDir;
 		this.cruiseAnchor = null;
-		this.idleMs = (Number.isFinite(this.resumeDelayMs) ? this.resumeDelayMs : 0) + 1;
-		this.disturbed = false;
 		if (force) this.focusOrbitActive = true; // focusOrbit setting: orbit this node even with cruise off
+		this.idleMs = (Number.isFinite(this.quietDelay) ? this.quietDelay : 0) + 1;
+		this.disturbed = false;
 	}
 
 	flyTo(nodePos: Vector3, nodeRadius: number, onDone?: () => void): void {
@@ -572,15 +593,16 @@ export class CameraDirector {
 
 		const flying = this.applyFly(motionFrameS);
 
-		if (!flying) this.idleMs += frameMs;
-		if (!flying && this.drifting && this.idleMs > this.resumeDelayMs) {
+		if (this.held) this.idleMs = 0;
+		else if (!flying) this.idleMs += frameMs;
+		if (!flying && this.drifting && this.idleMs > this.quietDelay) {
 			if (this.disturbed && !this.tourActive) {
 				this.disturbed = false;
 				if (this.onResume?.()) return false;
 			}
 			this.cruising = true;
 			// 0→满速渐起，无顿挫
-			const ramp = Math.min(Math.max((this.idleMs - this.resumeDelayMs) / CRUISE.rampUpMs, 0), 1);
+			const ramp = Math.min(Math.max((this.idleMs - this.quietDelay) / CRUISE.rampUpMs, 0), 1);
 			if (this.resolvePivot?.(this.tmpPivot)) {
 				const k = Math.min(1, 1 - Math.exp(-Math.max(frameS, 0.001) * 5));
 				this.controls.target.lerp(this.tmpPivot, k);
@@ -619,7 +641,14 @@ export class CameraDirector {
 			const radius = a.radius * breath;
 			const mode = this.cruiseMode;
 
-			if (mode === 'diagonal') {
+			if (this.swing > 0 && !this.focusOrbitActive) {
+				// slow pendulum around the front of the picture, a little up and down with it
+				const k = w * t * 0.55;
+				this.tmpSph.radius = radius;
+				this.tmpSph.theta = a.theta + this.cruiseDir * this.swing * Math.sin(k);
+				this.tmpSph.phi = Math.min(Math.max(a.phi + this.swing * 0.35 * Math.sin(k * 0.61), 0.2), Math.PI - 0.2);
+				this.camera.position.setFromSpherical(this.tmpSph).add(this.controls.target);
+			} else if (mode === 'diagonal') {
 				const angle = w * t;
 				const ca = Math.cos(angle);
 				const sa = Math.sin(angle);

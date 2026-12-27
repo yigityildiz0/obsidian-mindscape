@@ -1,5 +1,5 @@
 import type { Force, SimLink, SimNode } from 'd3-force-3d';
-import { unit } from '../data/seed';
+import { rand } from '../data/seed';
 
 /**
  * Constellation layout: main notes stand around the centre in every direction, each with its own
@@ -17,6 +17,8 @@ export interface ClusterPlan {
 	radii: Float32Array;
 	/** The note each note hangs from (main note, or the centre for a main note); -1 = none. */
 	parent: Int32Array;
+	/** Form looks: a fixed place for every note (x,y,z), see forms.ts. */
+	targets?: Float32Array;
 }
 
 export interface ClusterInput {
@@ -119,9 +121,9 @@ export function buildClusterPlan(input: ClusterInput): ClusterPlan | null {
 		const y = groups.length > 1 ? 1 - (2 * (g + 0.5)) / groups.length : 0;
 		const r = Math.sqrt(1 - y * y);
 		const id = nodes[hubs[k]!]!.id;
-		dir[k * 3] = Math.cos(golden * g) * r + (unit(id) - 0.5) * 0.9;
-		dir[k * 3 + 1] = y + (unit(`${id}:y`) - 0.5) * 0.9;
-		dir[k * 3 + 2] = Math.sin(golden * g) * r + (unit(`${id}:z`) - 0.5) * 0.9;
+		dir[k * 3] = Math.cos(golden * g) * r + (rand(id) - 0.5) * 0.9;
+		dir[k * 3 + 1] = y + (rand(`${id}:y`) - 0.5) * 0.9;
+		dir[k * 3 + 2] = Math.sin(golden * g) * r + (rand(`${id}:z`) - 0.5) * 0.9;
 	}
 	const normalize = (k: number) => {
 		const l = Math.hypot(dir[k * 3]!, dir[k * 3 + 1]!, dir[k * 3 + 2]!) || 1;
@@ -160,7 +162,7 @@ export function buildClusterPlan(input: ClusterInput): ClusterPlan | null {
 	const mean = 2.9 * SPACING * Math.cbrt(n);
 	const anchors = new Float32Array(K * 3);
 	for (let k = 1; k < K; k++) {
-		const uneven = 0.68 + 0.5 * unit(`${nodes[hubs[k]!]!.id}:r`);
+		const uneven = 0.68 + 0.5 * rand(`${nodes[hubs[k]!]!.id}:r`);
 		const r = Math.max(mean * uneven, radii[0]! + radii[k]! + 2 * SPACING);
 		for (let c = 0; c < 3; c++) anchors[k * 3 + c] = dir[k * 3 + c]! * r;
 	}
@@ -172,7 +174,17 @@ export function forceClusters(strength: number, plan: ClusterPlan | null): Force
 	let nodes: SimNode[] = [];
 	const force: Force<SimNode> = (alpha: number) => {
 		if (!plan || strength <= 0) return;
-		const { cluster, hubs, anchors, radii } = plan;
+		const { cluster, hubs, anchors, radii, targets } = plan;
+		if (targets) {
+			const pull = Math.min(0.25 + alpha * 1.4, 0.9);
+			for (const node of nodes) {
+				const o = (node.index ?? 0) * 3;
+				node.vx = (node.vx ?? 0) * 0.35 + (targets[o]! - (node.x ?? 0)) * pull * 0.5;
+				node.vy = (node.vy ?? 0) * 0.35 + (targets[o + 1]! - (node.y ?? 0)) * pull * 0.5;
+				node.vz = (node.vz ?? 0) * 0.35 + (targets[o + 2]! - (node.z ?? 0)) * pull * 0.5;
+			}
+			return;
+		}
 		const hold = Math.min(strength * alpha * 1.6, 0.9);
 		const gather = Math.min(strength * alpha * 1.5, 0.8);
 		for (const node of nodes) {
@@ -204,6 +216,7 @@ export function forceClusters(strength: number, plan: ClusterPlan | null): Force
 export function clusterLinkFactor(strength: number, plan: ClusterPlan | null): (link: SimLink<SimNode>) => number {
 	if (!plan || strength <= 0) return () => 1;
 	const { cluster } = plan;
+	if (plan.targets) return () => 0;
 	const loose = Math.max(1 - strength * 1.25, 0.02);
 	const at = (e: SimLink<SimNode>['source']) => (typeof e === 'number' ? e : ((e).index ?? 0));
 	return (link) => (cluster[at(link.source)] === cluster[at(link.target)] ? 1 : loose);

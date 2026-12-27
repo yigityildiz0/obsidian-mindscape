@@ -1,6 +1,6 @@
 import { Menu, Platform } from 'obsidian';
 import type { CruiseMode, CruisePivot, GalaxySettings, LabelMode, ThemeMode } from '../settings';
-import { CRUISE_FPS, CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, LABEL_MODES, LABEL_SCALE, NODE_STYLES, RESUME_DELAY, THEME_MODES, THEME_TINT_SWATCHES, formatBytes } from '../settings';
+import { CRUISE_FPS, CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, LABEL_MODES, LABEL_SCALE, NODE_STYLES, RESUME_DELAY, THEME_MODES, THEME_TINT_SWATCHES, formatBytes, lookStateOf, sameLook } from '../settings';
 import type { StylePreset } from '../render/stylePresets';
 import { FEATURED_PRESETS, STYLE_PRESETS } from '../render/stylePresets';
 import type { ColorTheme } from '../render/colorThemes';
@@ -36,6 +36,13 @@ export interface ControlPanelCallbacks {
 	getCacheStats: () => { entries: number; bytes: number };
 	onClearCache: () => void;
 	onStylePreset: (p: StylePreset) => void;
+	/** Everything behind the notes on or off, in every look. */
+	onBackdrop: (on: boolean) => void;
+	/** Defaults of the active look (false) or of all looks (true). */
+	onResetLooks: (all: boolean) => void;
+	/** One saved look, or all of them (null), as a file. */
+	onExportLooks: (i: number | null) => void;
+	onImportLooks: (text: string) => void;
 	onPresetHover: (p: StylePreset) => void;
 	onPresetHoverEnd: () => void;
 	onSavePreset: () => void;
@@ -93,16 +100,19 @@ const I18N_PRESET_NAMES: Record<string, Parameters<typeof t>[0]> = {
 	galaxy: 'preset.name.galaxy',
 	spiral: 'preset.name.spiral',
 	orbits: 'preset.name.orbits',
-	deepfield: 'preset.name.deepfield',
 	nebula: 'preset.name.nebula',
 	minimal: 'preset.name.minimal',
-	hologram: 'preset.name.hologram',
 	fireworks: 'preset.name.fireworks',
 	supernova: 'preset.name.supernova',
 	cortex: 'preset.name.cortex',
-	synapse: 'preset.name.synapse',
-	paper: 'preset.name.paper',
-	ink: 'preset.name.ink',
+	web: 'preset.name.web',
+	reactor: 'preset.name.reactor',
+	nerve: 'preset.name.nerve',
+	stream: 'preset.name.stream',
+	wave: 'preset.name.wave',
+	compass: 'preset.name.compass',
+	ribbon: 'preset.name.ribbon',
+	petals: 'preset.name.petals',
 };
 
 function presetName(p: StylePreset): string {
@@ -195,6 +205,11 @@ export class ControlPanel {
 		const row1 = body.createDiv({ cls: 'galaxy-panel-row gx-quick' });
 		row1.createEl('button', { text: t('panel.search') }).addEventListener('click', cb.onSearch);
 		row1.createEl('button', { text: t('panel.recenter') }).addEventListener('click', cb.onRecenter);
+		const back = body.createDiv({ cls: 'gx-backdrop-row' });
+		this.toggle(back, t('backdrop.label'), () => s.backdrop, (on) => {
+			s.backdrop = on;
+			cb.onBackdrop(on);
+		});
 		this.presetHost = body.createDiv({ cls: 'gx-preset-host' });
 		this.buildPresets();
 		this.topicHost = body.createDiv({ cls: 'gx-topics' });
@@ -220,6 +235,12 @@ export class ControlPanel {
 			new Slider(lookSec, { label: t('slider.look.linkCurve'), min: 0, max: 1, step: 0.05, defaultValue: d.look.linkCurve, get: () => s.look.linkCurve, set: (v) => (s.look.linkCurve = v), fmt: pct, onInput: () => this.tracked(cb.onLook) }),
 			new Slider(lookSec, { label: t('slider.look.depth'), min: 0, max: 1, step: 0.05, defaultValue: d.look.depth, get: () => s.look.depth, set: (v) => (s.look.depth = v), fmt: pct, onInput: () => this.tracked(cb.onLook) }),
 		);
+		const formBox = lookSec.createDiv();
+		this.formOnly.push(formBox);
+		this.sliders.push(
+			new Slider(formBox, { label: t('slider.look.fibres'), min: 0, max: 1, step: 0.05, defaultValue: d.look.fibres, get: () => s.look.fibres, set: (v) => (s.look.fibres = v), fmt: pct, onInput: () => this.tracked(cb.onLook) }),
+			new Slider(formBox, { label: t('slider.look.motion'), min: 0, max: 2, step: 0.1, defaultValue: d.look.motion, get: () => s.look.motion, set: (v) => (s.look.motion = v), fmt: (v) => (v < 0.05 ? t('value.off') : `${v.toFixed(1)}×`), onInput: () => this.tracked(cb.onLook) }),
+		);
 		this.select(lookSec, null, (['degree', 'fileSize', 'uniform'] as const).map((v) => ({ value: v, label: t(`sizeBy.${v}`) })), () => s.look.sizeBy, (v) => {
 			s.look.sizeBy = v;
 			this.tracked(cb.onSizeBy);
@@ -234,7 +255,10 @@ export class ControlPanel {
 		this.sliders.push(new Slider(nameSec, { label: t('set.labelScale'), min: LABEL_SCALE.min, max: LABEL_SCALE.max, step: LABEL_SCALE.step, defaultValue: d.labelScale, get: () => s.labelScale, set: (v) => (s.labelScale = v), fmt: (v) => `${v.toFixed(1)}×`, onInput: () => cb.onLabelMode(s.labelMode) }));
 
 		// —— arrangement: three everyday sliders, the forces behind "fine tuning" ——
-		const phySec = this.group(body, SEC.physics, 'panel.sec.layout', { marker: 'physics' });
+		const layoutSec = this.group(body, SEC.physics, 'panel.sec.layout', { marker: 'physics' });
+		this.formOnly.push(layoutSec.createDiv({ cls: 'gx-nav-sub', text: t('layout.formNote') }));
+		const phySec = layoutSec.createDiv();
+		this.forcesOnly.push(phySec);
 		const phys = (host: HTMLElement, label: string, key: keyof GalaxySettings['physics'], min: number, max: number, step: number, fmt: (v: number) => string) =>
 			this.sliders.push(new Slider(host, { label, min, max, step, defaultValue: d.physics[key], get: () => s.physics[key], set: (v) => (s.physics[key] = v), fmt, onInput: () => this.tracked(cb.onPhysics) }));
 		const whole = (v: number) => String(Math.round(v));
@@ -364,7 +388,6 @@ export class ControlPanel {
 
 		// —— foot ——
 		const fRow = body.createDiv({ cls: 'gx-footer' }).createDiv({ cls: 'galaxy-panel-row' });
-		fRow.createEl('button', { text: t('preset.save') }).addEventListener('click', () => cb.onSavePreset());
 		fRow.createEl('button', { cls: 'gx-textlike', text: t('adv.resetAll') }).addEventListener('click', () => {
 			cb.onReset();
 			this.refreshAll();
@@ -657,9 +680,9 @@ export class ControlPanel {
 		if (!host) return;
 		host.empty();
 		const grid = host.createDiv({ cls: 'gx-cards' });
-		// three looks up front (the active one always among them), the rest one click away
+		// a few looks up front (the active one always among them), the rest one click away
 		const featured = [...FEATURED_PRESETS];
-		if (STYLE_PRESETS.some((p) => p.id === this.settings.activePreset) && !featured.includes(this.settings.activePreset)) featured[2] = this.settings.activePreset;
+		if (STYLE_PRESETS.some((p) => p.id === this.settings.activePreset) && !featured.includes(this.settings.activePreset)) featured[featured.length - 1] = this.settings.activePreset;
 		for (const id of featured) {
 			const p = STYLE_PRESETS.find((x) => x.id === id);
 			if (p) this.makePresetCard(grid, p, false, 0);
@@ -672,12 +695,67 @@ export class ControlPanel {
 			const cg = host.createDiv({ cls: 'gx-cards' });
 			custom.forEach((p, i) => this.makePresetCard(cg, p, true, i));
 		}
+		this.buildPresetTools(host);
+	}
+
+	/** Save, exchange and reset looks. */
+	private buildPresetTools(host: HTMLElement): void {
+		const row = host.createDiv({ cls: 'gx-preset-tools' });
+		const button = (label: string, tip: string, run: () => void): HTMLButtonElement => {
+			const b = row.createEl('button', { text: label, attr: { title: tip } });
+			b.addEventListener('click', run);
+			return b;
+		};
+		button(t('mine.save'), t('mine.saveTip'), () => this.cb.onSavePreset());
+		button(t('mine.import'), t('mine.importTip'), () => {
+			const input = createEl('input', { type: 'file', attr: { accept: '.json,application/json' } });
+			input.addEventListener('change', () => {
+				const file = input.files?.[0];
+				if (file && file.size < 2_000_000) void file.text().then((text) => this.cb.onImportLooks(text));
+			});
+			input.click();
+		});
+		if (this.settings.customPresets.length > 0) button(t('mine.export'), t('mine.exportTip'), () => this.cb.onExportLooks(null));
+		const back = host.createDiv({ cls: 'gx-preset-tools is-reset' });
+		this.lookResetBtn = back.createEl('button', { text: t('look.reset') });
+		this.lookResetBtn.addEventListener('click', () => this.cb.onResetLooks(false));
+		this.looksResetBtn = back.createEl('button', { text: t('look.resetAll') });
+		let armed = 0;
+		this.looksResetBtn.addEventListener('click', (e) => {
+			const b = e.currentTarget as HTMLElement;
+			if (Date.now() > armed) {
+				armed = Date.now() + 4000;
+				b.setText(t('look.resetAllSure'));
+				window.setTimeout(() => b.setText(t('look.resetAll')), 4000);
+				return;
+			}
+			armed = 0;
+			this.cb.onResetLooks(true);
+		});
+	}
+
+	/** Controls that mean something only in form looks, or only when the forces decide. */
+	private formOnly: HTMLElement[] = [];
+	private forcesOnly: HTMLElement[] = [];
+	private lookResetBtn: HTMLButtonElement | null = null;
+	private looksResetBtn: HTMLButtonElement | null = null;
+
+	/** A look that was just saved gets its name right away. */
+	renameLast(): void {
+		const i = this.settings.customPresets.length - 1;
+		const p = this.settings.customPresets[i];
+		const cards = this.presetHost?.querySelectorAll<HTMLElement>('.gx-pcard.is-mine');
+		const card = cards?.[i];
+		const name = card?.querySelector<HTMLElement>('.gx-pcard-name');
+		if (p && card && name) this.beginRename(i, card, name, p);
 	}
 
 	private makePresetCard(grid: HTMLElement, p: StylePreset, isMine: boolean, idx: number): void {
 		// div（非 button）：Obsidian 的 button 默认 inline-flex 居中 + 固定高，会把卡片的多行内容压扁/裁掉。
 		const card = grid.createDiv({ cls: 'gx-pcard', attr: { role: 'button', tabindex: '0' } });
 		card.toggleClass('is-active', p.id === this.settings.activePreset);
+		card.toggleClass('is-mine', isMine);
+		card.dataset.preset = p.id;
 		const nameRow = card.createDiv({ cls: 'gx-pcard-n' });
 		const icon = nameRow.createSpan({ cls: 'gx-pcard-icon' });
 		try {
@@ -714,6 +792,7 @@ export class ControlPanel {
 		menu.addItem((i) => i.setTitle(t('mine.rename')).setIcon('pencil').onClick(() => this.beginRename(idx, card, nameSpan, p)));
 		menu.addItem((i) => i.setTitle(t('mine.up')).setIcon('arrow-up').setDisabled(idx === 0).onClick(() => this.cb.onMovePreset(idx, -1)));
 		menu.addItem((i) => i.setTitle(t('mine.down')).setIcon('arrow-down').setDisabled(idx === last).onClick(() => this.cb.onMovePreset(idx, 1)));
+		menu.addItem((i) => i.setTitle(t('mine.export')).setIcon('download').onClick(() => this.cb.onExportLooks(idx)));
 		menu.addSeparator();
 		menu.addItem((i) => i.setTitle(t('mine.del')).setIcon('trash').onClick(() => this.cb.onDeletePreset(idx)));
 		menu.showAtMouseEvent(e);
@@ -998,11 +1077,17 @@ export class ControlPanel {
 		if (group === 'bloom') return this.near(s.bloom.strength, p.bloom.strength) && this.near(s.bloom.radius, p.bloom.radius) && this.near(s.bloom.threshold, p.bloom.threshold);
 		if (group === 'physics') return (['repel', 'linkDistance', 'linkStrength', 'centerPull', 'flatten', 'coreGravity', 'spiral', 'cortex', 'cluster'] as const).every((k) => this.near(s.physics[k], p.physics[k]));
 		if (group === 'space') return (['nebula', 'fieldStars', 'clusterClouds'] as const).every((k) => this.near(s.space[k], p.space[k])) && s.showStarfield === p.starfield;
-		return this.near(s.look.nodeSize, p.look.nodeSize) && this.near(s.look.linkOpacity, p.look.linkOpacity) && this.near(s.look.linkCurve, p.look.linkCurve) && this.near(s.look.twinkle, p.look.twinkle) && s.look.nodeStyle === p.look.nodeStyle && this.near(s.look.linkFocus, p.look.linkFocus) && this.near(s.look.depth, p.look.depth) && s.look.sizeBy === p.look.sizeBy;
+		return this.near(s.look.nodeSize, p.look.nodeSize) && this.near(s.look.linkOpacity, p.look.linkOpacity) && this.near(s.look.linkCurve, p.look.linkCurve) && this.near(s.look.twinkle, p.look.twinkle) && s.look.nodeStyle === p.look.nodeStyle && this.near(s.look.linkFocus, p.look.linkFocus) && this.near(s.look.depth, p.look.depth) && s.look.sizeBy === p.look.sizeBy && this.near(s.look.fibres, p.look.fibres) && this.near(s.look.motion, p.look.motion);
 	}
 
 	private refreshMarkers(): void {
 		const p = this.activePresetObj();
+		const others = Object.keys(this.settings.lookOverrides).some((id) => id !== this.settings.activePreset);
+		const changed = !!p && !sameLook(lookStateOf(this.settings), p);
+		this.lookResetBtn?.toggleClass('is-hidden', !changed);
+		this.looksResetBtn?.toggleClass('is-hidden', !changed && !others);
+		for (const el of this.formOnly) el.toggleClass('is-hidden', this.settings.look.form === 'none');
+		for (const el of this.forcesOnly) el.toggleClass('is-hidden', this.settings.look.form !== 'none');
 		for (const def of SECTION_DEFS) {
 			const reg = this.secBadges[def.id];
 			if (!reg) continue;

@@ -2371,3 +2371,48 @@ input.gx-tint-picker::-webkit-color-swatch {
 .galaxy-panel .gx-nav-sub {
 	margin: 6px 0 8px;
 }
+
+/* ---------- 1.6: background switch, saved looks ---------- */
+
+.gx-backdrop-row {
+	margin: 8px 0 2px;
+	padding: 2px 10px;
+	border: 1px solid var(--gx-panel-border);
+	border-radius: 10px;
+	background: var(--gx-panel-card);
+}
+
+.gx-backdrop-row .gx-row-label {
+	font-weight: 600;
+}
+
+.gx-preset-tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 8px;
+}
+
+.gx-preset-tools button {
+	flex: 1 1 auto;
+	height: auto;
+	min-height: 28px;
+	padding: 4px 10px;
+	font-size: 12px;
+	white-space: normal;
+}
+
+.gx-preset-tools.is-reset button {
+	background: transparent;
+	box-shadow: none;
+	color: var(--gx-panel-muted);
+}
+
+.gx-preset-tools.is-reset button:hover {
+	color: var(--gx-panel-text);
+}
+
+.gx-preset-tools .is-hidden,
+.gx-section-body > .is-hidden {
+	display: none;
+}

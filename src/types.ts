@@ -23,6 +23,8 @@ export interface GraphData {
 	links: GraphLink[];
 	/** Main notes and their side notes (constellation layout); set by the controller. */
 	clusters?: import('./layout/clusters').ClusterPlan | null;
+	/** Line art of a form look (main thread only). */
+	sculpture?: import('./layout/forms').Sculpture | null;
 }
 
 export interface LayoutParams {

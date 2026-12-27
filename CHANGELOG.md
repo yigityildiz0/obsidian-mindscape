@@ -2,6 +2,29 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-27
+
+### Added
+- **Seven new looks** in which every note has its place in one composition and threads of light grow out of the center: **Core** (broken rings), **Nerve**, **Timeline** (topics splitting off a horizontal body of light), **Wave** (a sheet of dots), **Compass** (a point cloud inside a dial), **Curtains** and **Blossom**. Colors come from your topics. Sliders for *Threads* and *Movement*.
+- **Web**: the woven net that *Minimal* was before 1.5.
+- **Background switch** at the top of the panel: hides stars, nebula, dust and the scenery of a look, in every look.
+- **Your own looks**: save the current settings and name them right away, rename, delete, export to a file, import. Nothing is overwritten on import.
+- **Looks remember your changes**. *Defaults of this look* and *Defaults of all looks* bring the original back.
+- Looks with a front (Core, Timeline, Curtains) swing gently from side to side instead of turning their edge to you.
+
+### Changed
+- New installs start with *Minimal*.
+- When the view returns to its center, an open note card, the selection and a chosen topic stay as they are.
+
+### Removed
+- *Hologram*, *Synapse*, *Deep Field*, *Paper* and *Ink*: too close to other looks. If one of them was active, your settings stay as they are.
+
+### Fixed
+- The view no longer flies back to its center while the mouse button is still held in a long drag.
+- *Never return* no longer stops the circling around a clicked note.
+- Changing the center note in the settings tab updates an open view at once.
+- In vaults with too few links for a composition the notes fall back to the free layout, with a short notice.
+
 ## [1.5.0] - 2026-12-27
 
 ### Added

@@ -228,10 +228,10 @@ describe('1.2 options', () => {
 
 	it('reset keeps the presets the user saved and the language', () => {
 		const mine = { id: 'custom-1', name: 'Mine', nameEn: 'Mine', bloom: {}, physics: {}, look: {}, space: {} };
-		const s = mergeSettings({ language: 'tr', customPresets: [mine], showStarfield: false, physics: { repel: 900 }, filterQuery: 'x' });
+		const s = mergeSettings({ language: 'tr', customPresets: [mine], showStarfield: true, physics: { repel: 900 }, filterQuery: 'x' });
 		const r = resetSettings(s);
 		expect(r.customPresets).toHaveLength(1);
 		expect(r.language).toBe('tr');
-		expect([r.showStarfield, r.physics.repel, r.filterQuery]).toEqual([true, DEFAULT_SETTINGS.physics.repel, '']);
+		expect([r.showStarfield, r.physics.repel, r.filterQuery]).toEqual([DEFAULT_SETTINGS.showStarfield, DEFAULT_SETTINGS.physics.repel, '']);
 	});
 });

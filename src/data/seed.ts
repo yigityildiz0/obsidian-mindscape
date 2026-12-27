@@ -8,6 +8,14 @@ export function hash32(s: string): number {
 	return h >>> 0;
 }
 
+/** Like unit(), with a last mixing step: texts that differ only in their last letters give unrelated numbers. */
+export function rand(s: string): number {
+	let h = hash32(s);
+	h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+	h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+	return ((h ^ (h >>> 16)) >>> 0) / 0xffffffff;
+}
+
 export function unit(s: string): number {
 	return hash32(s) / 0xffffffff;
 }

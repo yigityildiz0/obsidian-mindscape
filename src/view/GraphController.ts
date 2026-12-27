@@ -3,8 +3,8 @@ import { freeArea, isDocked, isTight } from '../overlay/paneLayout';
 import { Notice, Platform, debounce } from 'obsidian';
 import { Color, Quaternion, Spherical, Vector3 } from 'three';
 import type { BenchResult, GraphNode } from '../types';
-import type { GalaxySettings, LookSettings } from '../settings';
-import { DEFAULT_SETTINGS, RESUME_DELAY, toLayoutParams } from '../settings';
+import type { GalaxySettings, LookSettings, LookState } from '../settings';
+import { DEFAULT_SETTINGS, lookStateOf, parseLooks, RESUME_DELAY, sameLook, toLayoutParams } from '../settings';
 import { buildClusterPlan } from '../layout/clusters';
 import { readGraphColorGroups } from '../settings/graphJsonImport';
 import type { ColorTheme } from '../render/colorThemes';
@@ -32,7 +32,8 @@ import { CameraDirector } from '../interactions/CameraDirector';
 import { TourDirector } from '../tour/TourDirector';
 import { ControlPanel } from '../overlay/ControlPanel';
 import type { StylePreset } from '../render/stylePresets';
-import { STYLE_PRESETS } from '../render/stylePresets';
+import { FORM_PHYSICS, STYLE_PRESETS } from '../render/stylePresets';
+import { buildForm, type FormId } from '../layout/forms';
 import { OverlayManager } from '../overlay/OverlayManager';
 import { NodeSearchModal } from './SearchModal';
 import { resolveLang, setLang, t } from '../i18n';
@@ -191,6 +192,7 @@ export class GraphController {
 		// canvas MSAA only when the first frames go straight to the canvas (Low); a later switch
 		// to Low on a context without it keeps AA through a multisampled composer target
 		const renderer = new AggregateRenderer(container, this.graphRadius, { antialias: !startTier.composer });
+		renderer.topicShares = () => this.topicShares();
 		this.renderer = renderer;
 		this.applyColorFn();
 		this.planClusters();
@@ -208,8 +210,8 @@ export class GraphController {
 		this.director.onResume = () => this.returnToCentre();
 		// 盘类默认取景仰角（银河重做默认俯视看盘）；Mindscape：按当前激活预设取景
 		const activePreset = [...STYLE_PRESETS, ...this.settings.customPresets].find((p) => p.id === this.settings.activePreset);
-		const activeElev = activePreset?.frameElevDeg ?? STYLE_PRESETS.find((p) => p.id === 'galaxy')?.frameElevDeg;
-		if (activeElev !== undefined) this.director.setFramingElev(activeElev, activePreset?.frameSide);
+		const activeElev = activePreset?.frameElevDeg ?? 18;
+		this.director.setFramingElev(activeElev, activePreset?.frameSide, activePreset?.frameTurnDeg, activePreset?.swingDeg, activePreset?.frameZoom);
 
 		this.pulses = new PulseLayer({
 			addObject: (o) => renderer.addObject(o),
@@ -442,6 +444,7 @@ export class GraphController {
 		const settled = this.layout.isSettled();
 		if (settled && !this.wasSettled) {
 			this.renderer?.refreshClusterClouds(); // 集群云雾按沉降后的坐标重算
+			this.renderer?.showForm();
 			if (this.settings.physics.cortex > 0) this.renderer?.recolor(); // midline fade follows settled hemispheres
 			this.director?.setDistanceLimits(this.computeFraming().radius);
 			this.fitAfterColdStart();
@@ -625,7 +628,11 @@ export class GraphController {
 
 	/** Build current layout parameters, anchoring the pinned orbit node at origin when active. */
 	private currentLayoutParams(): import('../types').LayoutParams {
-		const params = toLayoutParams(this.settings.physics);
+		// a form places the notes itself; the forces must not argue with it
+		const formed = this.settings.look.form !== 'none' && !!this.store.data.clusters?.targets;
+		// too few links for a composition: the calm default forces take over (FORM_PHYSICS alone would leave a heap)
+		const loose = this.settings.look.form !== 'none' ? DEFAULT_SETTINGS.physics : this.settings.physics;
+		const params = toLayoutParams(formed ? FORM_PHYSICS : loose);
 		if (this.settings.cruisePivot === 'node') {
 			const idx = this.resolvePivotNodeIndex();
 			if (idx >= 0) params.pinnedIndex = idx;
@@ -636,16 +643,33 @@ export class GraphController {
 	/** Main notes and their side notes for the constellation layout; null while it is off. */
 	private planClusters(): void {
 		const data = this.store.data;
+		const groupOf = (i: number) => (data.nodes[i] ? this.colorFn(data.nodes[i]).getHexString() : '');
+		const form = this.settings.look.form;
+		data.sculpture = null;
 		data.clusters =
-			this.settings.physics.cluster > 0
+			this.settings.physics.cluster > 0 || form !== 'none'
 				? buildClusterPlan({
 						nodes: data.nodes,
 						links: data.links,
-						groupOf: (i) => (data.nodes[i] ? this.colorFn(data.nodes[i]).getHexString() : ''),
+						groupOf,
 						centre: this.settings.cruisePivot === 'node' ? this.resolvePivotNodeIndex() : -1,
 					})
 				: null;
+		if (form !== 'none' && data.clusters) {
+			data.sculpture = buildForm({ form, ids: data.nodes.map((n) => n.id), degree: data.nodes.map((n) => n.degree), groupOf }, data.clusters);
+		}
+		this.plannedForm = form;
+		this.syncedCentre = this.centreKey();
 	}
+
+	private syncedCentre = '';
+
+	private centreKey(): string {
+		return `${this.settings.cruisePivot}|${this.settings.cruisePivotNode}`;
+	}
+
+	/** The form the current plan was made for. */
+	private plannedForm: FormId = 'none';
 
 	/** Saved positions may come from another layout: then the graph has to form anew instead of warming up. */
 	private positionsFitPlan(): boolean {
@@ -665,13 +689,19 @@ export class GraphController {
 	/** Layout setting or centre changed. Rebuilds the plan only when it matters, else just retunes the forces. */
 	private relayout(replan: boolean): void {
 		const had = !!this.store.data.clusters;
-		const wants = this.settings.physics.cluster > 0;
-		if (had !== wants || (wants && replan)) {
+		const form = this.settings.look.form;
+		const wants = this.settings.physics.cluster > 0 || form !== 'none';
+		if (had !== wants || (wants && replan) || form !== this.plannedForm) {
 			this.planClusters();
 			this.renderer?.refreshAttributes(this.store.data);
 			this.overlay?.setMainNotes(this.mainNotes());
 			this.initLayout(0.7);
+		} else if (form !== 'none' && this.store.data.clusters?.targets) {
+			this.syncPin(); // same composition: every note is already in its place
+			this.requestRender();
+			return;
 		} else this.layout.updateParams(this.currentLayoutParams());
+		this.syncedCentre = this.centreKey();
 		this.syncPin();
 		this.wasSettled = false;
 		this.requestRender();
@@ -691,12 +721,16 @@ export class GraphController {
 		const director = this.director;
 		if (!director) return false;
 		if (this.settings.cruisePivot === 'selected' && this.selected >= 0) return false; // keep turning around it where the user left it
-		this.recenter();
+		// only the camera returns: an open card, the selection and a chosen topic stay as they are
+		const f = this.computeFraming();
+		director.setDistanceLimits(f.radius);
+		director.resetView(f.center, f.radius, () => director.beginFocusOrbit(null));
 		return true;
 	}
 
 	/** Worker 优先，创建失败（罕见环境）回退主线程实现 */
 	private initLayout(initialAlpha: number): void {
+		this.renderer?.hideForm();
 		const params = this.currentLayoutParams();
 		const useMainThread = (alpha: number) => {
 			this.layout.dispose();
@@ -902,6 +936,7 @@ export class GraphController {
 		this.applyLook();
 		this.renderer?.setMidlineFade(s.physics.cortex > 0);
 		this.renderer?.setStarfieldEnabled(s.showStarfield);
+		this.renderer?.setBackdrop(s.backdrop);
 		this.overlay?.setLabelMode(s.labelMode);
 		this.overlay?.setLabelScale(s.labelScale);
 		this.applyMotion?.();
@@ -941,6 +976,17 @@ export class GraphController {
 		return [...count].sort((a, b) => b[1] - a[1]).map(([color, n]) => ({ label: names.get(color)!, color, count: n }));
 	}
 
+	/** Share of each colour among the notes, biggest first (for the dial of a form). */
+	private topicShares(): { color: string; share: number }[] {
+		const count = new Map<string, number>();
+		for (const n of this.store.data.nodes) {
+			const hex = `#${this.colorFn(n).getHexString()}`;
+			count.set(hex, (count.get(hex) ?? 0) + 1);
+		}
+		const all = Math.max(this.store.data.nodes.length, 1);
+		return [...count].sort((a, b) => b[1] - a[1]).map(([color, n]) => ({ color, share: n / all }));
+	}
+
 	private focusTopic(color: string | null): void {
 		this.clearSelection();
 		if (color === null) return;
@@ -955,6 +1001,7 @@ export class GraphController {
 		this.renderer?.setNodeStyle(look.nodeStyle);
 		this.renderer?.setLinkFocus(look.linkFocus);
 		this.renderer?.setDepth(look.depth);
+		this.renderer?.setFormLook(look.fibres, look.motion);
 	}
 
 	/** Link lights: only for a selected note, only where the tier can afford a halo, never with reduced motion. */
@@ -971,12 +1018,17 @@ export class GraphController {
 	}
 
 	/** 风格预设 = 辉光+力学+外观+星空+配色 成套切换（点击提交） */
-	applyStylePreset(p: StylePreset): void {
-		Object.assign(this.settings.bloom, p.bloom);
-		Object.assign(this.settings.physics, p.physics);
-		Object.assign(this.settings.look, p.look);
-		Object.assign(this.settings.space, p.space);
-		this.settings.showStarfield = p.starfield;
+	applyStylePreset(p: StylePreset, fresh = false): void {
+		if (!fresh) this.stashLook();
+		const formBefore = this.settings.look.form;
+		// a look comes back the way it was left, unless its defaults are asked for
+		const state: LookState = fresh ? p : (this.settings.lookOverrides[p.id] ?? p);
+		Object.assign(this.settings.bloom, state.bloom);
+		Object.assign(this.settings.physics, state.physics);
+		Object.assign(this.settings.look, state.look);
+		Object.assign(this.settings.space, state.space);
+		this.settings.showStarfield = state.starfield;
+		const newForm = formBefore !== this.settings.look.form;
 		this.settings.activePreset = p.id;
 		this.settings.surface = p.surface ?? 'space';
 		this.applySettings(); // 含 setStarfieldEnabled
@@ -985,12 +1037,15 @@ export class GraphController {
 		// Imported per-note colors win: a preset must not repaint them with a palette.
 		if (theme && this.settings.colorTheme !== 'imported') this.applyColorTheme(theme); // 套用并持久化配色
 		this.relayout(false);
-		if (p.frameElevDeg !== undefined) this.director?.setFramingElev(p.frameElevDeg, p.frameSide);
+		this.director?.setFramingElev(p.frameElevDeg ?? 18, p.frameSide, p.frameTurnDeg, p.swingDeg, p.frameZoom);
+		if (this.settings.look.form !== 'none' && this.store.data.nodes.length > 0 && !this.store.data.clusters?.targets) new Notice(t('look.tooFew'));
+		if (newForm) this.recenter(); // another composition: look at it from its front
 		this.saveSoon();
 	}
 
 	/** 悬停预设：即时预览「视觉」参数（辉光/外观/星空/配色），不持久、不重热布局（物理只在点击时提交） */
-	previewStylePreset(p: StylePreset): void {
+	previewStylePreset(preset: StylePreset): void {
+		const p: StylePreset = { ...preset, ...this.settings.lookOverrides[preset.id] }; // what a click would give
 		const r = this.renderer;
 		if (!r) return;
 		r.setBloomParams(p.bloom);
@@ -1032,26 +1087,92 @@ export class GraphController {
 
 	// ---------- 自定义预设 ----------
 
+	private lookById(id: string): StylePreset | undefined {
+		return [...STYLE_PRESETS, ...this.settings.customPresets].find((x) => x.id === id);
+	}
+
+	/** Remember what was changed in the active look before another one takes over. */
+	private stashLook(): void {
+		const s = this.settings;
+		const base = this.lookById(s.activePreset);
+		if (!base) return;
+		const now = lookStateOf(s);
+		if (sameLook(now, base)) delete s.lookOverrides[base.id];
+		else s.lookOverrides[base.id] = now;
+	}
+
+	/** Back to the defaults: the active look, or every look at once. */
+	resetLooks(all: boolean): void {
+		const s = this.settings;
+		if (all) s.lookOverrides = {};
+		else delete s.lookOverrides[s.activePreset];
+		const base = this.lookById(s.activePreset) ?? this.lookById(DEFAULT_SETTINGS.activePreset);
+		if (base) this.applyStylePreset(base, true);
+		this.saveNow();
+		this.panel?.refreshPresets();
+		this.panel?.refreshAll();
+	}
+
+	/** Saved looks as a file; one of them, or all. */
+	exportLooks(index: number | null): void {
+		this.stashLook();
+		// the file carries a look the way it is now, later changes included
+		const all = this.settings.customPresets.map((p) => ({ ...p, ...this.settings.lookOverrides[p.id] }));
+		const list = index === null ? all : all.slice(index, index + 1);
+		if (list.length === 0) {
+			new Notice(t('mine.none'));
+			return;
+		}
+		const doc = this.contentEl.ownerDocument;
+		const url = URL.createObjectURL(new Blob([JSON.stringify({ mindscapeLooks: list }, null, '\t')], { type: 'application/json' }));
+		const a = doc.createElement('a');
+		a.href = url;
+		a.download = `${(index === null ? 'mindscape-looks' : (list[0]?.name ?? 'look')).replace(/[\\/:*?"<>|]/g, '-')}.json`;
+		a.click();
+		window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+	}
+
+	/** Looks from an exported file join the saved ones; nothing is overwritten. */
+	importLooks(text: string): number {
+		const looks = parseLooks(text);
+		const taken = new Set([...STYLE_PRESETS, ...this.settings.customPresets].map((p) => p.id));
+		looks.forEach((p, i) => {
+			if (!p.id.startsWith('custom-') || taken.has(p.id)) p.id = `custom-${Date.now().toString(36)}-${i}`;
+			taken.add(p.id);
+			this.settings.customPresets.push(p);
+		});
+		new Notice(looks.length ? t('mine.imported', { n: looks.length }) : t('mine.importFail'));
+		if (looks.length) {
+			this.saveNow();
+			this.panel?.refreshPresets();
+		}
+		return looks.length;
+	}
+
 	/** 存当前参数为一个用户预设 */
 	saveCurrentAsPreset(): void {
 		const n = this.settings.customPresets.length + 1;
+		const from = this.lookById(this.settings.activePreset);
 		const id = `custom-${Date.now().toString(36)}`;
 		const p: StylePreset = {
 			id,
 			name: t('mine.name', { n }),
 			nameEn: t('mine.name', { n }),
-			starfield: this.settings.showStarfield,
-			space: { ...this.settings.space },
 			theme: this.settings.colorTheme,
 			surface: this.settings.surface,
-			bloom: { ...this.settings.bloom },
-			physics: { ...this.settings.physics },
-			look: { ...this.settings.look },
+			...lookStateOf(this.settings),
+			...(from?.frameElevDeg !== undefined ? { frameElevDeg: from.frameElevDeg } : {}),
+			...(from?.frameSide !== undefined ? { frameSide: from.frameSide } : {}),
+			...(from?.frameTurnDeg !== undefined ? { frameTurnDeg: from.frameTurnDeg } : {}),
+			...(from?.frameZoom !== undefined ? { frameZoom: from.frameZoom } : {}),
+			...(from?.swingDeg !== undefined ? { swingDeg: from.swingDeg } : {}),
 		};
+		this.stashLook();
 		this.settings.customPresets.push(p);
 		this.settings.activePreset = id;
 		this.saveNow();
 		this.panel?.refreshPresets();
+		this.panel?.renameLast();
 	}
 
 	moveCustomPreset(i: number, dir: -1 | 1): void {
@@ -1068,6 +1189,7 @@ export class GraphController {
 	deleteCustomPreset(i: number): void {
 		const removed = this.settings.customPresets.splice(i, 1)[0];
 		if (removed && this.settings.activePreset === removed.id) this.settings.activePreset = '';
+		if (removed) delete this.settings.lookOverrides[removed.id];
 		this.saveNow();
 		this.panel?.refreshPresets();
 	}
@@ -1874,6 +1996,14 @@ export class GraphController {
 				this.saveSoon();
 			},
 			onStylePreset: (p) => this.applyStylePreset(p),
+			onBackdrop: (on) => {
+				this.renderer?.setBackdrop(on);
+				this.requestRender();
+				this.saveSoon();
+			},
+			onResetLooks: (all) => this.resetLooks(all),
+			onExportLooks: (i) => this.exportLooks(i),
+			onImportLooks: (text) => this.importLooks(text),
 			onCruiseSpeed: () => {
 				this.applyCruise();
 				this.saveSoon();
@@ -1901,9 +2031,11 @@ export class GraphController {
 			},
 			onPanelToggle: () => this.syncInsets(),
 			onReset: () => {
-				// 全部重置 = 回到默认「银河」预设（一整套外观复位）
+				// everything back to the default look; saved looks stay
 				this.settings.focusOrbit = DEFAULT_SETTINGS.focusOrbit;
-				const galaxy = STYLE_PRESETS.find((p) => p.id === 'galaxy');
+				const plain = this.lookById(DEFAULT_SETTINGS.activePreset);
+				this.settings.lookOverrides = {};
+				this.settings.backdrop = DEFAULT_SETTINGS.backdrop;
 				this.settings.cruise = DEFAULT_SETTINGS.cruise;
 				this.settings.cruiseSpeed = DEFAULT_SETTINGS.cruiseSpeed;
 				this.settings.cruiseMode = DEFAULT_SETTINGS.cruiseMode;
@@ -1917,7 +2049,7 @@ export class GraphController {
 				this.settings.themeTint = DEFAULT_SETTINGS.themeTint;
 				this.tokenCache = null;
 				this.pivotCentroidAt = 0;
-				if (galaxy) this.applyStylePreset(galaxy);
+				if (plain) this.applyStylePreset(plain, true);
 				if (this.director) {
 					this.applyCruise();
 					this.director.resetCruiseAnchor();
@@ -1988,6 +2120,8 @@ export class GraphController {
 	/** 设置页改动耐久偏好后，把它们重新应用到本视图 */
 	syncFromSettings(): void {
 		this.applySettings();
+		if (this.centreKey() !== this.syncedCentre) this.relayout(true);
+		else this.syncPin();
 		this.applyPreset();
 		this.governor?.resetWindow(performance.now());
 		this.applyTier(); // 内部按 qualityOverride 重选档 + store.setCaps

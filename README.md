@@ -39,11 +39,11 @@ flowchart LR
 </p>
 
 <p align="center">
-  <img src="docs/assets/view.png" alt="Mindscape with a selected note: labels point at the twelve looks, the folder filter, the light running along the links, the note card and the navigation buttons" width="100%" /><br/>
-  <sub>Select a note and its neighborhood lights up. All notes in the pictures are invented.</sub>
+  <img src="docs/assets/view.png" alt="Mindscape with a selected note: labels point at the looks, the folder filter, the light running along the links, the note card and the navigation buttons" width="100%" /><br/>
+  <sub>Select a note and its neighborhood lights up. All note names in the pictures are invented.</sub>
 </p>
 
-> **New in 1.5.0:** the graph grows out of its center note as a loose 3D cloud of main notes and their side notes, a new **Hologram** look, a redrawn **Minimal**, a **return delay** for the center note, a topic legend, four new agent pulse effects, and far less drawing while nothing changes. [All changes](CHANGELOG.md)
+> **New in 1.6.0:** seven new looks that compose the whole vault into one picture (**Core, Nerve, Timeline, Wave, Compass, Curtains, Blossom**), a **background switch** that works in every look, looks that remember your changes, and saving, exporting and importing your own. [All changes](CHANGELOG.md)
 
 ## What it does
 
@@ -51,21 +51,20 @@ flowchart LR
 |---|---|
 | **See the whole vault in 3D** | Notes are nodes, links are curved filaments, folders get colors. Works with Markdown notes and `.canvas` boards. |
 | **Move like in the core graph** | Left-drag pans, scroll zooms toward the cursor, right-drag orbits. A nav cluster (zoom, reset, help) sits in the corner. An orbit-first scheme is one setting away. |
-| **Four global themes** | *Soft dark* (bluish-slate glass), *OLED pure black* (`#000000`), *Light* (white), and *Tinted light* — with 5 tint swatches and a custom color picker for *Soft dark* and *Tinted light*. Applies across panel, cards, labels and all 12 presets. |
-| **Twelve presets** | New: Cortex, Synapse, Paper, Ink. From Galaxy View: Galaxy, Spiral, Orbits, Deep Field, Nebula, Minimal, Fireworks, Supernova. Hover to preview, click to apply, save your own. |
+| **Four global themes** | *Soft dark* (bluish-slate glass), *OLED pure black* (`#000000`), *Light* (white), and *Tinted light* — with 5 tint swatches and a custom color picker for *Soft dark* and *Tinted light*. Applies across panel, cards, labels and every look. |
+| **Sixteen looks** | From a calm *Minimal* to compositions such as *Core*, *Nerve* and *Timeline*, colored by your topics. Hover to preview, click to apply; save, export and import your own. |
 | **Watch agents work** | With Agent Pulse enabled, every file an agent reads or writes lights up. One color per agent, comets along links, rings, halos, heat. |
 | **Fly through it** | Click a node to fly there, search to jump, take the auto-tour (Wander), pick two notes for the shortest path, or use 5 auto-orbit rotation modes (`0.1×–4.0×`). |
 | **Cache visibility & cleanup** | See the exact position cache size (`B`/`KB`/`MB`/`GB`) and note count in both the panel (*Advanced*) and settings, with two-click clear. |
 | **Local and private** | No network requests, no telemetry. Details in [Privacy and security](#privacy-and-security). |
 
 <p align="center">
-  <img src="docs/assets/presets.png" alt="Six presets side by side, each labelled: Cortex, Synapse, Paper, Ink, Minimal and Galaxy" width="100%" />
+  <img src="docs/assets/presets.png" alt="Nine looks side by side, each labelled: Minimal, Core, Nerve, Timeline, Wave, Compass, Curtains, Blossom and Cortex" width="100%" />
 </p>
 
 <table>
   <tr>
     <td align="center"><img src="docs/assets/cortex.png" alt="Cortex preset: two brain hemispheres, folders as lobes" width="100%" /><br/><sub>Cortex: folders become lobes</sub></td>
-    <td align="center"><img src="docs/assets/paper.png" alt="Paper preset on a light Obsidian theme" width="100%" /><br/><sub>Paper: light theme, ink nodes</sub></td>
     <td align="center"><img src="docs/assets/minimal.png" alt="Minimal preset: no bloom, no stars" width="100%" /><br/><sub>Minimal: calm, no bloom</sub></td>
   </tr>
 </table>
@@ -168,7 +167,7 @@ To check that a release file was built from this repository, run `gh attestation
 |---|---|---|
 | Camera | Left-drag orbits | Graph-style controls by default: left-drag pans, right-drag or Alt/Shift + left-drag orbits. The orbit-first scheme stays as a setting |
 | Zoom | Scroll zoom | Zoom toward the cursor; nav cluster with zoom in, zoom out, reset view and a help card |
-| Presets | 8 | 12: new Cortex, Synapse, Paper, Ink |
+| Looks | 8 | 16: new Core, Nerve, Timeline, Wave, Compass, Curtains, Blossom, Web, Cortex; Deep Field removed. Save, export and import your own |
 | Color groups | Terms and `-` negation | Plus `OR`, parentheses and `-( ... )` groups |
 | Languages | 6 | 12, including Turkish |
 | Agents | none | Native Agent Pulse rendering (see below) |
@@ -209,10 +208,18 @@ Adjust **Cruise speed** from `0.1×` to `4.0×` in either the side panel or sett
 | Preset | Look |
 |---|---|
 | **Cortex** (new) | Two hemispheres, folders become lobes, soft glow. Adds a *Brain shape* slider |
-| **Synapse** (new) | Dark stage, thin bright links, made for agent pulses |
-| **Paper** (new) | Light page, ink nodes, no bloom |
-| **Ink** (new) | Monochrome, follows your Obsidian theme |
-| Galaxy, Spiral, Orbits, Deep Field, Nebula, Minimal, Fireworks, Supernova | From Galaxy View. Save your own under **My presets** |
+| **Core** (new) | Broken rings turning around a bright core, one arc per topic |
+| **Nerve** (new) | Light runs from the center note and frays into threads |
+| **Timeline** (new) | Topics split off one horizontal body of light and split again |
+| **Wave** (new) | A sheet of dots under a slow swell |
+| **Compass** (new) | A cloud of points inside a dial that shows the share of each topic |
+| **Curtains** (new) | Every topic a hanging curtain of light |
+| **Blossom** (new) | Petals open around the center note |
+| **Web** (new) | One woven net shaped by the links alone (the Minimal of 1.4) |
+| **Minimal** | The default: main notes around the center, their side notes around them, no glow |
+| Galaxy, Spiral, Orbits, Nebula, Fireworks, Supernova | From Galaxy View |
+
+**Background** at the top of the panel switches off everything behind the notes (stars, nebula, dust, rings) in any look. A look remembers what you changed in it; *Defaults of this look* and *Defaults of all looks* bring the original back. **+ Save this look** keeps the current settings under a name of your own; saved looks can be renamed, deleted, exported to a file and imported again.
 
 ### Agent pulses
 

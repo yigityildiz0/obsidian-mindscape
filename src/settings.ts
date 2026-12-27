@@ -3,6 +3,8 @@ import type { ControlScheme } from './interactions/controlScheme';
 import { isControlScheme } from './interactions/controlScheme';
 import { QUALITY_PREFS, type QualityPref } from './quality/tiers';
 import { LANGS, type LangPref } from './i18n';
+import { FORMS, type FormId } from './layout/forms';
+import type { StylePreset } from './render/stylePresets';
 
 /** Quality settings schema: 2 = Low/Balanced/High/Ultra (1.1). Absent = the old high/low pair. */
 export const QUALITY_SCHEMA = 2;
@@ -65,6 +67,12 @@ export interface LookSettings {
 	linkFocus: number;
 	/** The far side fades 0–1. */
 	depth: number;
+	/** Composition of the notes (forms.ts); 'none' = the forces decide. */
+	form: FormId;
+	/** Strength of a form's threads 0–1. */
+	fibres: number;
+	/** Movement inside a form 0–2 (0 = still). */
+	motion: number;
 }
 
 /** 深空背景形态层（v0.4）：三层各自独立开关（0=关），预设给组合，用户可逐层自定义 */
@@ -72,6 +80,15 @@ export interface SpaceSettings {
 	nebula: number; // 星云天幕强度 0–1（一次性烘焙纹理，强度只调透明度）
 	fieldStars: number; // 空间浮星密度 0–1（体积内散布，近大远小视差）
 	clusterClouds: number; // 集群云雾强度 0–1（稠密星团上的彩色云团）
+}
+
+/** The tunable part of a look. */
+export interface LookState {
+	bloom: BloomSettings;
+	physics: PhysicsSettings;
+	look: LookSettings;
+	space: SpaceSettings;
+	starfield: boolean;
 }
 
 export type VisualPreset = 'deep-space' | 'adaptive';
@@ -157,6 +174,10 @@ export interface GalaxySettings {
 	filterQuery: string;
 	/** 幽灵边：Constellation 伴侣插件的待确认链接建议（虚线；接受后自动变实线） */
 	showGhostEdges: boolean;
+	/** Master switch for everything behind the notes, in every look. */
+	backdrop: boolean;
+	/** What the user changed in each look; a look comes back the way it was left. */
+	lookOverrides: Record<string, LookState>;
 	/** 深空星空背景开关（用户选项） */
 	showStarfield: boolean;
 	labelMode: LabelMode;
@@ -196,12 +217,12 @@ export interface GalaxySettings {
 	positionCache: Record<string, [number, number, number]>;
 }
 
-// 默认 = 重做后的「银河」风格预设：致密亮核 + 扁平星盘 + 隐约旋臂（v0.2 银河布局重做）
+// New installs start with the Minimal look (stylePresets.ts, 'minimal')
 export const DEFAULT_SETTINGS: GalaxySettings = {
-	bloom: { strength: 0.35, radius: 0.35, threshold: 0.22 },
-	physics: { repel: 170, linkDistance: 55, linkStrength: 1.1, centerPull: 0.05, flatten: 0.55, coreGravity: 0.1, spiral: 0.02, cortex: 0, cluster: 0 },
-	look: { nodeSize: 1, linkOpacity: 0.14, linkCurve: 0.35, twinkle: 0.5, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0 },
-	space: { nebula: 0.35, fieldStars: 0.25, clusterClouds: 0.3 },
+	bloom: { strength: 0, radius: 0.3, threshold: 0.3 },
+	physics: { repel: 120, linkDistance: 30, linkStrength: 0.8, centerPull: 0.01, flatten: 0, coreGravity: 0, spiral: 0, cortex: 0, cluster: 0.8 },
+	look: { nodeSize: 1.25, linkOpacity: 0.2, linkCurve: 0.18, twinkle: 0, sizeBy: 'degree', nodeStyle: 'core', linkFocus: 0.75, depth: 0.55, form: 'none', fibres: 0.9, motion: 1 },
+	space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
 	// Idle cruise is off for new installs; mergeSettings keeps a saved value (existing users keep theirs).
 	cruise: false,
 	cruiseSpeed: 1,
@@ -228,13 +249,15 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	filterQuery: '',
 	// 默认关：ghost 幽灵边依赖 Constellation 伴侣插件（尚未正式发布），随 0.4.0 发布但先不打扰普通用户
 	showGhostEdges: false,
-	showStarfield: true,
+	backdrop: true,
+	lookOverrides: {},
+	showStarfield: false,
 	labelMode: 'main',
 	colorTheme: 'imported',
 	qualityOverride: 'auto',
 	qualitySchema: QUALITY_SCHEMA,
 	preset: 'deep-space',
-	activePreset: 'galaxy',
+	activePreset: 'minimal',
 	customPresets: [],
 	language: 'auto',
 	panelSections: {},
@@ -250,6 +273,113 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	labelScale: 1,
 	positionCache: {},
 };
+
+/** Looks of earlier versions that were too close to another one. */
+export const RETIRED_LOOKS: readonly string[] = ['hologram', 'synapse', 'deepfield', 'paper', 'ink'];
+
+const finite = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+
+function formOptions(look: Record<string, unknown> | undefined): Pick<LookSettings, 'form' | 'fibres' | 'motion'> {
+	const d = DEFAULT_SETTINGS.look;
+	return {
+		form: FORMS.includes(look?.['form'] as FormId) ? (look?.['form'] as FormId) : 'none',
+		fibres: Math.min(Math.max(finite(look?.['fibres'], d.fibres), 0), 1),
+		motion: Math.min(Math.max(finite(look?.['motion'], d.motion), 0), 2),
+	};
+}
+
+/** Numbers and choices of a stored or imported look; what is missing or broken stays off. */
+export function readLookState(raw: unknown): LookState | null {
+	if (!raw || typeof raw !== 'object') return null;
+	const p = raw as Record<string, unknown>;
+	const part = (k: string): Record<string, unknown> | null => (p[k] && typeof p[k] === 'object' ? (p[k] as Record<string, unknown>) : null);
+	const [bloom, physics, look, space] = [part('bloom'), part('physics'), part('look'), part('space') ?? {}];
+	if (!bloom || !physics || !look) return null;
+	const n = (o: Record<string, unknown>, k: string, off = 0) => finite(o[k], off);
+	return {
+		bloom: { strength: n(bloom, 'strength'), radius: n(bloom, 'radius', 0.3), threshold: n(bloom, 'threshold', 0.3) },
+		physics: {
+			repel: n(physics, 'repel', 170),
+			linkDistance: n(physics, 'linkDistance', 55),
+			linkStrength: n(physics, 'linkStrength', 1),
+			centerPull: n(physics, 'centerPull', 0.03),
+			flatten: n(physics, 'flatten'),
+			coreGravity: n(physics, 'coreGravity'),
+			spiral: n(physics, 'spiral'),
+			cortex: n(physics, 'cortex'),
+			cluster: n(physics, 'cluster'),
+		},
+		look: {
+			nodeSize: n(look, 'nodeSize', 1),
+			linkOpacity: n(look, 'linkOpacity', 0.14),
+			linkCurve: n(look, 'linkCurve'),
+			twinkle: n(look, 'twinkle'),
+			sizeBy: (['degree', 'fileSize', 'uniform'] as const).find((v) => v === look['sizeBy']) ?? 'degree',
+			nodeStyle: NODE_STYLES.find((v) => v === look['nodeStyle']) ?? 'orb',
+			linkFocus: n(look, 'linkFocus'),
+			depth: n(look, 'depth'),
+			...formOptions(look),
+		},
+		space: { nebula: n(space, 'nebula'), fieldStars: n(space, 'fieldStars'), clusterClouds: n(space, 'clusterClouds') },
+		starfield: p['starfield'] === true,
+	};
+}
+
+/** A saved look, from the settings file or from an exported one. */
+export function readPreset(raw: unknown): StylePreset | null {
+	const state = readLookState(raw);
+	const p = raw as Partial<Record<keyof StylePreset, unknown>>;
+	if (!state || typeof p.id !== 'string') return null;
+	const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 60) : p.id;
+	return {
+		...state,
+		id: p.id,
+		name,
+		nameEn: typeof p.nameEn === 'string' ? p.nameEn.slice(0, 60) : name,
+		theme: typeof p.theme === 'string' ? p.theme : 'imported',
+		surface: SURFACES.find((v) => v === p.surface),
+		...(typeof p.frameElevDeg === 'number' ? { frameElevDeg: finite(p.frameElevDeg, 18) } : {}),
+		...(typeof p.frameSide === 'number' ? { frameSide: finite(p.frameSide, 0.35) } : {}),
+		...(typeof p.frameTurnDeg === 'number' ? { frameTurnDeg: finite(p.frameTurnDeg, 0) } : {}),
+		...(typeof p.frameZoom === 'number' ? { frameZoom: Math.min(Math.max(finite(p.frameZoom, 1), 0.5), 2) } : {}),
+		...(typeof p.swingDeg === 'number' ? { swingDeg: Math.min(Math.max(finite(p.swingDeg, 0), 0), 180) } : {}),
+	};
+}
+
+/** True when two looks would be drawn the same way. */
+export function sameLook(a: LookState, b: LookState): boolean {
+	const same = (x: object, y: object): boolean =>
+		Object.entries(x).every(([k, v]) => {
+			const w = (y as Record<string, unknown>)[k];
+			return typeof v === 'number' && typeof w === 'number' ? Math.abs(v - w) < 1e-4 : v === w;
+		});
+	return a.starfield === b.starfield && same(a.bloom, b.bloom) && same(a.physics, b.physics) && same(a.look, b.look) && same(a.space, b.space);
+}
+
+export function lookStateOf(s: Pick<GalaxySettings, 'bloom' | 'physics' | 'look' | 'space' | 'showStarfield'>): LookState {
+	return { bloom: { ...s.bloom }, physics: { ...s.physics }, look: { ...s.look }, space: { ...s.space }, starfield: s.showStarfield };
+}
+
+/** Text of an export file: `{"mindscapeLooks": [...]}`. Returns the usable looks in it. */
+export function parseLooks(text: string): StylePreset[] {
+	try {
+		const doc = JSON.parse(text) as { mindscapeLooks?: unknown };
+		const list = Array.isArray(doc) ? (doc as unknown[]) : Array.isArray(doc.mindscapeLooks) ? (doc.mindscapeLooks as unknown[]) : [];
+		return list.map(readPreset).filter((p): p is StylePreset => p !== null).slice(0, 100);
+	} catch {
+		return [];
+	}
+}
+
+function mergeOverrides(raw: unknown): Record<string, LookState> {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+	const out: Record<string, LookState> = {};
+	for (const [id, v] of Object.entries(raw)) {
+		const state = readLookState(v);
+		if (state && !RETIRED_LOOKS.includes(id)) out[id] = state;
+	}
+	return out;
+}
 
 export function mergeSettings(saved: unknown): GalaxySettings {
 	const d = DEFAULT_SETTINGS;
@@ -277,7 +407,7 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			coreGravity: num(s.physics?.['coreGravity'], d.physics.coreGravity),
 			spiral: num(s.physics?.['spiral'], d.physics.spiral),
 			cortex: num(s.physics?.['cortex'], d.physics.cortex),
-			cluster: num(s.physics?.['cluster'], d.physics.cluster),
+			cluster: num(s.physics?.['cluster'], s.physics ? 0 : d.physics.cluster),
 		},
 		look: {
 			nodeSize: num(s.look?.['nodeSize'], d.look.nodeSize),
@@ -287,9 +417,10 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			sizeBy: (['degree', 'fileSize', 'uniform'] as const).includes(s.look?.['sizeBy'] as SizeBy)
 				? (s.look?.['sizeBy'] as SizeBy)
 				: d.look.sizeBy,
-			nodeStyle: NODE_STYLES.includes(s.look?.['nodeStyle'] as NodeStyle) ? (s.look?.['nodeStyle'] as NodeStyle) : d.look.nodeStyle,
-			linkFocus: num(s.look?.['linkFocus'], d.look.linkFocus),
-			depth: num(s.look?.['depth'], d.look.depth),
+			nodeStyle: NODE_STYLES.includes(s.look?.['nodeStyle'] as NodeStyle) ? (s.look?.['nodeStyle'] as NodeStyle) : s.look ? 'orb' : d.look.nodeStyle,
+			linkFocus: num(s.look?.['linkFocus'], s.look ? 0 : d.look.linkFocus),
+			depth: num(s.look?.['depth'], s.look ? 0 : d.look.depth),
+			...formOptions(s.look),
 		},
 		space: {
 			nebula: num(s.space?.['nebula'], d.space.nebula),
@@ -368,6 +499,8 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			typeof (sv as Record<string, unknown>)['showGhostEdges'] === 'boolean'
 				? ((sv as Record<string, unknown>)['showGhostEdges'] as boolean)
 				: d.showGhostEdges,
+		backdrop: typeof sv.backdrop === 'boolean' ? sv.backdrop : d.backdrop,
+		lookOverrides: mergeOverrides(sv.lookOverrides),
 		showStarfield: typeof sv.showStarfield === 'boolean' ? sv.showStarfield : d.showStarfield,
 		// before 1.5 there was only the on/off switch of the zoom mode
 		labelMode: LABEL_MODES.includes(sv.labelMode as LabelMode) ? (sv.labelMode as LabelMode) : (sv as Record<string, unknown>)['adaptiveLabels'] === true ? 'zoom' : d.labelMode,
@@ -378,25 +511,9 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 		qualityOverride: migrateQuality((sv as Record<string, unknown>)['qualityOverride'], (sv as Record<string, unknown>)['qualitySchema']),
 		qualitySchema: QUALITY_SCHEMA,
 		preset: sv.preset === 'adaptive' ? 'adaptive' : 'deep-space',
-		activePreset: typeof sv.activePreset === 'string' ? sv.activePreset : d.activePreset,
+		activePreset: typeof sv.activePreset === 'string' ? (RETIRED_LOOKS.includes(sv.activePreset) ? '' : sv.activePreset) : s.physics || s.look ? '' : d.activePreset,
 		customPresets: Array.isArray(sv.customPresets)
-			? (sv.customPresets as unknown[])
-					.filter(
-						(p): p is import('./render/stylePresets').StylePreset =>
-							!!p && typeof (p as { id?: unknown }).id === 'string' && typeof (p as { physics?: unknown }).physics === 'object' && typeof (p as { bloom?: unknown }).bloom === 'object' && typeof (p as { look?: unknown }).look === 'object',
-					)
-					// v0.4 前存的预设没有 linkCurve/space：按 0 补齐 = 保持存档当时的直线/无背景观感
-					.map((p) => ({
-						...p,
-						physics: { ...p.physics, cortex: num((p.physics as { cortex?: unknown }).cortex, 0), cluster: num((p.physics as { cluster?: unknown }).cluster, 0) },
-						surface: SURFACES.includes((p as { surface?: unknown }).surface as Surface) ? p.surface : undefined,
-						look: { ...p.look, linkCurve: num((p.look as { linkCurve?: unknown }).linkCurve, 0), nodeStyle: p.look.nodeStyle ?? 'orb', linkFocus: num((p.look as { linkFocus?: unknown }).linkFocus, 0), depth: num((p.look as { depth?: unknown }).depth, 0) },
-						space: {
-							nebula: num((p.space as { nebula?: unknown } | undefined)?.nebula, 0),
-							fieldStars: num((p.space as { fieldStars?: unknown } | undefined)?.fieldStars, 0),
-							clusterClouds: num((p.space as { clusterClouds?: unknown } | undefined)?.clusterClouds, 0),
-						},
-					}))
+			? (sv.customPresets as unknown[]).map(readPreset).filter((p): p is StylePreset => p !== null)
 			: [],
 		// all 12 languages persist (the list used to stop at tr, so fr/ja/ko/ru/pl reset on restart)
 		language: sv.language === 'auto' || LANGS.some((l) => l.code === sv.language) ? (sv.language as LangPref) : d.language,

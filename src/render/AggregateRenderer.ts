@@ -38,6 +38,8 @@ import {
 import { fallbackColorFn } from './palette';
 import type { NodeColorFn } from './palette';
 import { buildFieldStars, buildStarfield, createStarDiscTexture, disposeStarfield, fieldStarSize, Twinkler } from './starfield';
+import { FormLayer, type FormPalette } from './FormLayer';
+import type { GraphDisplayTransform } from './graphTransform';
 import { fillLinkPositions, fillRevealLinkAttributes, segsFor } from './linkCurves';
 
 /** Colour factor for links across the fissure when midline fade is on (Cortex). */
@@ -136,6 +138,10 @@ export class AggregateRenderer {
 	private pin = -1;
 	private pinHalo: PinHalo | null = null;
 	private pinHaloOn = true;
+	// —— 1.6: form looks and the master switch for everything behind the notes ——
+	private form: FormLayer | null = null;
+	private backdrop = true;
+	private fit: GraphDisplayTransform = { center: [0, 0, 0], scale: 1, sourceRadius: 0 };
 	// —— 曲线连线（v0.4）——
 	private linkCurvature = 0;
 	private tierLinkSegs = 8;
@@ -796,6 +802,7 @@ export class AggregateRenderer {
 			const nd = this.data.nodes[i];
 			return nd ? this.colorFn(nd) : fallback;
 		});
+		if (this.form?.visible) this.form.recolor(this.formPalette());
 	}
 
 	/** 1 = full strength. Calm links keep the skeleton (main note to side note) and hush the rest. */
@@ -803,6 +810,7 @@ export class AggregateRenderer {
 		const plan = this.data.clusters;
 		if (this.linkFocus <= 0) return 1;
 		if (!plan) return lerp(1, 0.4, this.linkFocus);
+		if (plan.targets) return plan.cluster[a] === plan.cluster[b] ? 0.12 : 0.03; // the threads of the form carry the structure
 		if (plan.parent[a] === b || plan.parent[b] === a) return 1;
 		return Math.pow(plan.cluster[a] === plan.cluster[b] ? QUIET_INSIDE : QUIET_ACROSS, this.linkFocus);
 	}
@@ -875,7 +883,7 @@ export class AggregateRenderer {
 
 	/** 把力学坐标拟合为 CPU 显示坐标；GPU 目标缓冲由 updatePositions 显式同步。 */
 	private fitPositions(): void {
-		fitGraphPositions(
+		this.fit = fitGraphPositions(
 			this.positions,
 			this.renderPositions,
 			this.data.nodes.length,
@@ -916,6 +924,7 @@ export class AggregateRenderer {
 			this.dimTarget[i] = weightOf ? weightOf(i) : 1;
 		}
 		this.dimAnimating = true;
+		this.form?.setFocus(this.focusActive);
 		this.syncLinkOpacity();
 		this.syncPinHalo();
 	}
@@ -1108,13 +1117,13 @@ export class AggregateRenderer {
 		this.tokens = tokens;
 		this.scene.background = new Color(tokens.background);
 		this.fog.color.set(tokens.background);
-		this.starfield.visible = tokens.starfield && this.starfieldEnabled;
+		this.starfield.visible = tokens.starfield && this.starfieldEnabled && this.backdrop;
 		this.syncSpace(); // 晨昼强制关背景形态层
 		this.renderer.toneMapping = tokens.lightMode ? NoToneMapping : ACESFilmicToneMapping;
 		this.bloomPass.enabled = tokens.bloomEnabled && this.tierBloomAllowed && bloomStrengthFromSettings > 0.001;
 		this.syncNodeLook();
 		if (tokens.motes && !this.motes) this.buildMotes();
-		if (this.motes) this.motes.visible = tokens.motes;
+		if (this.motes) this.motes.visible = tokens.motes && this.backdrop;
 		this.syncLinkOpacity();
 		this.recolor();
 		this.buildSelLayer();
@@ -1133,7 +1142,7 @@ export class AggregateRenderer {
 	}
 
 	private syncSpace(): void {
-		const allowed = this.tokens.space;
+		const allowed = this.tokens.space && this.backdrop;
 		// 星云天幕：首次开启才建+烘焙（几十 ms 一次性）；此后强度只调透明度
 		const nebulaV = allowed && this.tierNebulaAllowed ? this.space.nebula : 0;
 		if (nebulaV > 0.005 && !this.nebula) {
@@ -1183,7 +1192,7 @@ export class AggregateRenderer {
 			const nd = this.data.nodes[i];
 			return nd ? this.colorFn(nd) : fallback;
 		});
-		this.clouds.setIntensity(this.tokens.space && this.tierCloudsAllowed ? this.space.clusterClouds : 0);
+		this.clouds.setIntensity(this.tokens.space && this.backdrop && this.tierCloudsAllowed ? this.space.clusterClouds : 0);
 	}
 
 	private disposeFieldStars(): void {
@@ -1237,6 +1246,10 @@ export class AggregateRenderer {
 			this.timeUniform.value = (this.timeUniform.value + animationDeltaS) % 10_000;
 			if (this.pinHalo?.object.visible) this.pinHalo.advance(animationDeltaS);
 		}
+		if (this.form) {
+			this.form.object.visible = this.form.visible && !this.reveal;
+			this.form.advance(animationDeltaS, this.reducedMotion);
+		}
 		if (this.dimAnimating) this.stepDim(deltaS);
 		if (this.reveal) this.stepReveal(animationDeltaS);
 		if (this.hoverSegments) this.hoverSegments.visible = !this.reveal && this.hoverLinks.length > 0;
@@ -1247,12 +1260,12 @@ export class AggregateRenderer {
 
 	/** Something on screen changes by itself this frame (reveal, focus fade). */
 	get animating(): boolean {
-		return this.reveal !== null || this.dimAnimating;
+		return this.reveal !== null || this.dimAnimating || !!this.form?.animating;
 	}
 
 	/** Only background motion is visible: sky rotation/twinkle, nebula, field-star or mote drift. */
 	get ambientActive(): boolean {
-		return this.starfield.visible || !!this.nebula?.visible || this.fieldStars !== null || !!this.motes?.visible;
+		return this.starfield.visible || !!this.nebula?.visible || this.fieldStars !== null || !!this.motes?.visible || (!!this.form?.moving && !this.reducedMotion);
 	}
 
 	private stepDim(deltaS: number): void {
@@ -1328,7 +1341,7 @@ export class AggregateRenderer {
 			this.fieldStarsDensity = -1; // 强制按新档位缩放重建浮星
 		}
 		this.syncSpace();
-		this.clouds?.setIntensity(this.tokens.space && this.tierCloudsAllowed ? this.space.clusterClouds : 0);
+		this.clouds?.setIntensity(this.tokens.space && this.backdrop && this.tierCloudsAllowed ? this.space.clusterClouds : 0);
 		this.resize(this.lastW, this.lastH); // pixel ratio, composer/MSAA and point uniforms follow the tier
 		this.syncNodeLook();
 	}
@@ -1355,7 +1368,59 @@ export class AggregateRenderer {
 	/** 星空背景开关（用户选项）；深空模式下由它最终决定星空可见性 */
 	setStarfieldEnabled(on: boolean): void {
 		this.starfieldEnabled = on;
-		this.starfield.visible = on && this.tokens.starfield;
+		this.starfield.visible = on && this.tokens.starfield && this.backdrop;
+	}
+
+	/** Master switch: stars, nebula, dust and the scenery of a form. Notes and their links stay. */
+	setBackdrop(on: boolean): void {
+		this.backdrop = on;
+		this.starfield.visible = on && this.starfieldEnabled && this.tokens.starfield;
+		if (this.motes) this.motes.visible = on && this.tokens.motes;
+		this.form?.setScenery(on);
+		this.syncSpace();
+	}
+
+	// ---------- form looks ----------
+
+	/** Notes are leaving their places: take the drawing away until they arrive. */
+	hideForm(): void {
+		this.form?.hide();
+	}
+
+	/** Notes have arrived: draw the threads and the scenery of the current form (or remove them). */
+	showForm(grow = true): void {
+		const { sculpture, clusters } = this.data;
+		if (!sculpture || !clusters?.targets) {
+			this.form?.clear();
+			return;
+		}
+		if (!this.form) {
+			this.form = new FormLayer(this.depthUniforms);
+			this.scene.add(this.form.object);
+		}
+		this.form.setPixelScale(this.pixelScale, this.renderer.getPixelRatio());
+		this.form.setScenery(this.backdrop);
+		this.form.build(sculpture, clusters.targets, this.renderPositions, this.fit, this.formPalette(), grow && !this.reducedMotion);
+	}
+
+	setFormLook(strength: number, speed: number): void {
+		this.formStrength = strength;
+		this.form?.setStrength(strength * this.lineBoost);
+		this.form?.setSpeed(speed);
+		this.formSpeed = speed;
+	}
+
+	private formStrength = 0.9;
+	private formSpeed = 1;
+
+	/** Topics and their share of the notes, for the dial. */
+	topicShares: () => FormPalette['shares'] = () => [];
+
+	private formPalette(): FormPalette {
+		this.form?.setStrength(this.formStrength * this.lineBoost);
+		this.form?.setSpeed(this.formSpeed);
+		const none = new Color('#7a87a8');
+		return { shares: this.topicShares(), light: this.tokens.lightMode, color: (i) => (this.data.nodes[i] ? this.colorFn(this.data.nodes[i]) : none) };
 	}
 
 	/** Move the middle of the scene `px` pixels to the right, out from under the panel. */
@@ -1391,6 +1456,8 @@ export class AggregateRenderer {
 		const u = this.nodeMaterial?.uniforms['uPixelScale'];
 		if (u) u.value = this.pixelScale;
 		this.pinHalo?.setPixelScale(this.pixelScale);
+		this.form?.setPixelScale(this.pixelScale, this.renderer.getPixelRatio());
+		this.form?.setStrength(this.formStrength * this.lineBoost);
 		this.clouds?.setPixelScale(this.pixelScale, 300 * this.renderer.getPixelRatio());
 		this.nebula?.setPixelScale(this.pixelScale, 1600 * this.renderer.getPixelRatio());
 		this.syncNodeLook();
@@ -1536,6 +1603,7 @@ export class AggregateRenderer {
 
 	/** 销毁合同：composer 目标 → 场景资源 → renderer → 强制丢上下文 */
 	dispose(): void {
+		this.form?.dispose();
 		this.disposeGraphObjects();
 		disposeStarfield(this.starfield);
 		this.scene.remove(this.starfield);
