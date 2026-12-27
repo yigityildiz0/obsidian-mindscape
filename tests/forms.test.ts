@@ -88,5 +88,8 @@ describe('saved looks', () => {
 		expect(DEFAULT_SETTINGS.activePreset).toBe('minimal');
 		expect(sameLook(lookStateOf(DEFAULT_SETTINGS), minimal)).toBe(true);
 		expect(mergeSettings({ activePreset: 'hologram' }).activePreset).toBe('');
+		const moved = mergeSettings({ activePreset: 'spiral', physics: { spiral: 0.09, repel: 333 } });
+		expect([moved.activePreset, moved.physics.spiral, moved.physics.repel]).toEqual(['galaxy', 0.09, 333]);
+		expect(mergeSettings({ activePreset: 'nebula' }).activePreset).toBe('supernova');
 	});
 });

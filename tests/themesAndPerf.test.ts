@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { OLED_TOKENS, LIGHT_TOKENS, softDarkTokens, tintedLightTokens, tokensForThemeMode } from '../src/render/presets';
+import { OLED_VISUALS, LIGHT_VISUALS, softDarkTokens, tintedLightTokens, tokensForThemeMode } from '../src/render/presets';
 import { makeNodeColorFn } from '../src/render/palette';
 import { DEFAULT_SETTINGS, formatBytes, mergeSettings } from '../src/settings';
 import type { GraphNode } from '../src/types';
 
 describe('4 global theme modes', () => {
 	it('OLED is pure #000000, light disables bloom/starfield, tinted-light tracks tint hue', () => {
-		expect(OLED_TOKENS.background).toBe(0x000000);
-		expect(OLED_TOKENS.panelClass).toBe('gx-theme-oled');
-		expect(LIGHT_TOKENS.lightMode).toBe(true);
-		expect(LIGHT_TOKENS.bloomEnabled).toBe(false);
-		expect(LIGHT_TOKENS.starfield).toBe(false);
+		expect(OLED_VISUALS.background).toBe(0x000000);
+		expect(OLED_VISUALS.panelClass).toBe('gx-theme-oled');
+		expect(LIGHT_VISUALS.lightMode).toBe(true);
+		expect(LIGHT_VISUALS.bloomEnabled).toBe(false);
+		expect(LIGHT_VISUALS.starfield).toBe(false);
 		const softBlue = softDarkTokens('#5b84c4');
 		expect(softBlue.lightMode).toBe(false);
 		expect(softBlue.background).not.toBe(0x000000);

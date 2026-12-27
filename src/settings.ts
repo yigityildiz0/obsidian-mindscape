@@ -275,7 +275,10 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 };
 
 /** Looks of earlier versions that were too close to another one. */
-export const RETIRED_LOOKS: readonly string[] = ['hologram', 'synapse', 'deepfield', 'paper', 'ink'];
+export const RETIRED_LOOKS: readonly string[] = ['hologram', 'synapse', 'deepfield', 'paper', 'ink', 'spiral', 'orbits', 'nebula', 'fireworks'];
+
+/** Where a removed look moves to: the user's values stay, only the name they hang on changes. */
+const NEAREST_LOOK: Readonly<Record<string, string>> = { spiral: 'galaxy', orbits: 'galaxy', nebula: 'supernova', fireworks: 'supernova' };
 
 const finite = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
@@ -511,7 +514,7 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 		qualityOverride: migrateQuality((sv as Record<string, unknown>)['qualityOverride'], (sv as Record<string, unknown>)['qualitySchema']),
 		qualitySchema: QUALITY_SCHEMA,
 		preset: sv.preset === 'adaptive' ? 'adaptive' : 'deep-space',
-		activePreset: typeof sv.activePreset === 'string' ? (RETIRED_LOOKS.includes(sv.activePreset) ? '' : sv.activePreset) : s.physics || s.look ? '' : d.activePreset,
+		activePreset: typeof sv.activePreset === 'string' ? (RETIRED_LOOKS.includes(sv.activePreset) ? (NEAREST_LOOK[sv.activePreset] ?? '') : sv.activePreset) : s.physics || s.look ? '' : d.activePreset,
 		customPresets: Array.isArray(sv.customPresets)
 			? (sv.customPresets as unknown[]).map(readPreset).filter((p): p is StylePreset => p !== null)
 			: [],

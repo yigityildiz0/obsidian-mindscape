@@ -17,7 +17,7 @@ All notable changes to Mindscape. The format follows [Keep a Changelog](https://
 - When the view returns to its center, an open note card, the selection and a chosen topic stay as they are.
 
 ### Removed
-- *Hologram*, *Synapse*, *Deep Field*, *Paper* and *Ink*: too close to other looks. If one of them was active, your settings stay as they are.
+- *Hologram*, *Synapse*, *Deep Field*, *Paper*, *Ink*, *Spiral*, *Orbits*, *Nebula* and *Fireworks*: too close to other looks. Your settings stay as they are if one of them was active; *Spiral* and *Orbits* continue under *Galaxy*, *Nebula* and *Fireworks* under *Supernova*.
 
 ### Fixed
 - The view no longer flies back to its center while the mouse button is still held in a long drag.

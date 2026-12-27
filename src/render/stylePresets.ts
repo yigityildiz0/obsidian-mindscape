@@ -118,35 +118,6 @@ export const STYLE_PRESETS: StylePreset[] = [
 		look: { nodeSize: 1, linkOpacity: 0.14, linkCurve: 0.35, twinkle: 0.5, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
 	},
 	{
-		// 与「银河」拉开区分度（Rick 反馈）：极扁盘 + 拉满旋臂力 + 强聚核 + 强弯流动连线 + 更俯视看臂
-		id: 'spiral', name: '旋臂', nameEn: 'Spiral', starfield: true, theme: 'aurora', frameElevDeg: 62,
-		space: { nebula: 0.4, fieldStars: 0.35, clusterClouds: 0.35 },
-		bloom: { strength: 0.5, radius: 0.45, threshold: 0.2 },
-		physics: { repel: 150, linkDistance: 62, linkStrength: 1.15, centerPull: 0.06, flatten: 0.75, coreGravity: 0.22, spiral: 0.095, cortex: 0, cluster: 0 },
-		look: { nodeSize: 1, linkOpacity: 0.16, linkCurve: 0.72, twinkle: 0.6, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
-	},
-	{
-		id: 'orbits', name: '轨道', nameEn: 'Orbits', starfield: true, theme: 'sunset', frameElevDeg: 35,
-		space: { nebula: 0.12, fieldStars: 0.1, clusterClouds: 0 },
-		bloom: { strength: 0.42, radius: 0.35, threshold: 0.24 },
-		physics: { repel: 200, linkDistance: 95, linkStrength: 0.9, centerPull: 0.09, flatten: 0.5, coreGravity: 0.2, spiral: 0, cortex: 0, cluster: 0 },
-		look: { nodeSize: 1.15, linkOpacity: 0.11, linkCurve: 0.75, twinkle: 0.4, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
-	},
-	{
-		id: 'nebula', name: '星云', nameEn: 'Nebula', starfield: false, theme: 'tiktok', frameElevDeg: 18,
-		space: { nebula: 0.8, fieldStars: 0.45, clusterClouds: 0.7 },
-		bloom: { strength: 0.6, radius: 0.32, threshold: 0.2 },
-		physics: { repel: 150, linkDistance: 70, linkStrength: 0.9, centerPull: 0.03, flatten: 0.15, coreGravity: 0.03, spiral: 0, cortex: 0, cluster: 0 },
-		look: { nodeSize: 1.05, linkOpacity: 0.2, linkCurve: 0.45, twinkle: 0.5, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
-	},
-	{
-		id: 'fireworks', name: '烟火', nameEn: 'Fireworks', starfield: false, theme: 'cyber', frameElevDeg: 18,
-		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
-		bloom: { strength: 1, radius: 0.38, threshold: 0.16 },
-		physics: { repel: 150, linkDistance: 58, linkStrength: 1.3, centerPull: 0.05, flatten: 0, coreGravity: 0, spiral: 0, cortex: 0, cluster: 0 },
-		look: { nodeSize: 1.2, linkOpacity: 0.28, linkCurve: 0.2, twinkle: 1.3, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
-	},
-	{
 		id: 'supernova', name: '超新星', nameEn: 'Supernova', starfield: false, theme: 'sunset', frameElevDeg: 22,
 		space: { nebula: 0.45, fieldStars: 0.2, clusterClouds: 0.4 },
 		bloom: { strength: 0.9, radius: 0.4, threshold: 0.18 },

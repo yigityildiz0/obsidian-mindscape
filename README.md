@@ -52,7 +52,7 @@ flowchart LR
 | **See the whole vault in 3D** | Notes are nodes, links are curved filaments, folders get colors. Works with Markdown notes and `.canvas` boards. |
 | **Move like in the core graph** | Left-drag pans, scroll zooms toward the cursor, right-drag orbits. A nav cluster (zoom, reset, help) sits in the corner. An orbit-first scheme is one setting away. |
 | **Four global themes** | *Soft dark* (bluish-slate glass), *OLED pure black* (`#000000`), *Light* (white), and *Tinted light* — with 5 tint swatches and a custom color picker for *Soft dark* and *Tinted light*. Applies across panel, cards, labels and every look. |
-| **Sixteen looks** | From a calm *Minimal* to compositions such as *Core*, *Nerve* and *Timeline*, colored by your topics. Hover to preview, click to apply; save, export and import your own. |
+| **Twelve looks** | From a calm *Minimal* to compositions such as *Core*, *Nerve* and *Timeline*, colored by your topics. Hover to preview, click to apply; save, export and import your own. |
 | **Watch agents work** | With Agent Pulse enabled, every file an agent reads or writes lights up. One color per agent, comets along links, rings, halos, heat. |
 | **Fly through it** | Click a node to fly there, search to jump, take the auto-tour (Wander), pick two notes for the shortest path, or use 5 auto-orbit rotation modes (`0.1×–4.0×`). |
 | **Cache visibility & cleanup** | See the exact position cache size (`B`/`KB`/`MB`/`GB`) and note count in both the panel (*Advanced*) and settings, with two-click clear. |
@@ -167,7 +167,7 @@ To check that a release file was built from this repository, run `gh attestation
 |---|---|---|
 | Camera | Left-drag orbits | Graph-style controls by default: left-drag pans, right-drag or Alt/Shift + left-drag orbits. The orbit-first scheme stays as a setting |
 | Zoom | Scroll zoom | Zoom toward the cursor; nav cluster with zoom in, zoom out, reset view and a help card |
-| Looks | 8 | 16: new Core, Nerve, Timeline, Wave, Compass, Curtains, Blossom, Web, Cortex; Deep Field removed. Save, export and import your own |
+| Looks | 8 | 12: new Core, Nerve, Timeline, Wave, Compass, Curtains, Blossom, Web, Cortex; from the original Galaxy, Supernova and a redrawn Minimal. Save, export and import your own |
 | Color groups | Terms and `-` negation | Plus `OR`, parentheses and `-( ... )` groups |
 | Languages | 6 | 12, including Turkish |
 | Agents | none | Native Agent Pulse rendering (see below) |
@@ -217,7 +217,7 @@ Adjust **Cruise speed** from `0.1×` to `4.0×` in either the side panel or sett
 | **Blossom** (new) | Petals open around the center note |
 | **Web** (new) | One woven net shaped by the links alone (the Minimal of 1.4) |
 | **Minimal** | The default: main notes around the center, their side notes around them, no glow |
-| Galaxy, Spiral, Orbits, Nebula, Fireworks, Supernova | From Galaxy View |
+| Galaxy, Supernova | From Galaxy View |
 
 **Background** at the top of the panel switches off everything behind the notes (stars, nebula, dust, rings) in any look. A look remembers what you changed in it; *Defaults of this look* and *Defaults of all looks* bring the original back. **+ Save this look** keeps the current settings under a name of your own; saved looks can be renamed, deleted, exported to a file and imported again.
 

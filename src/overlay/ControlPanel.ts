@@ -98,11 +98,7 @@ const SECTION_DEFS: { id: string; group: 'look' | 'physics' | 'bloom' | 'space' 
 /** Preset names are translated per language; zh keeps the upstream Chinese name. */
 const I18N_PRESET_NAMES: Record<string, Parameters<typeof t>[0]> = {
 	galaxy: 'preset.name.galaxy',
-	spiral: 'preset.name.spiral',
-	orbits: 'preset.name.orbits',
-	nebula: 'preset.name.nebula',
 	minimal: 'preset.name.minimal',
-	fireworks: 'preset.name.fireworks',
 	supernova: 'preset.name.supernova',
 	cortex: 'preset.name.cortex',
 	web: 'preset.name.web',

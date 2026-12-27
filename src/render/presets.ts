@@ -169,7 +169,7 @@ export function softDarkTokens(tintHex: string): VisualTokens {
 }
 
 /** True OLED pure black background with crisp ultra-dark bluish-black panel. */
-export const OLED_TOKENS: VisualTokens = {
+export const OLED_VISUALS: VisualTokens = {
 	id: 'oled',
 	background: 0x000000,
 	starfield: true,
@@ -199,7 +199,7 @@ export const OLED_TOKENS: VisualTokens = {
 };
 
 /** Clean white light theme (white panel, crisp airy canvas, no bloom haze). */
-export const LIGHT_TOKENS: VisualTokens = {
+export const LIGHT_VISUALS: VisualTokens = {
 	id: 'light',
 	background: 0xf7f8fb,
 	starfield: false,
@@ -271,9 +271,9 @@ export function tintedLightTokens(tintHex: string): VisualTokens {
 export function tokensForThemeMode(mode: import('../settings').ThemeMode, tintHex: string): VisualTokens {
 	switch (mode) {
 		case 'oled':
-			return OLED_TOKENS;
+			return OLED_VISUALS;
 		case 'light':
-			return LIGHT_TOKENS;
+			return LIGHT_VISUALS;
 		case 'tinted-light':
 			return tintedLightTokens(tintHex);
 		default:
