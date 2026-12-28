@@ -43,7 +43,7 @@ flowchart LR
   <sub>Select a note and its neighborhood lights up. All note names in the pictures are invented.</sub>
 </p>
 
-> **New in 1.7.0:** an own **opening animation, camera sequence and signal effect for every look**, six new looks (**Circuit, Islands, Vortex, Bridges, Mandala, Crystal**), real previews on hover, quick settings at the top of the panel, and topics that find their place on their own while your vault grows. [All changes](CHANGELOG.md)
+> **New in 1.7.0:** an own **opening animation, camera sequence and signal effect for every look**, nine new looks (**Circuit, Islands, Vortex, Bridges, Mandala, Crystal, Helix, Tree of life, Jellyfish**), five rebuilt ones, an optional opening sound, real previews on hover, quick settings at the top of the panel, and topics that find their place on their own while your vault grows. [All changes](CHANGELOG.md)
 
 ## What it does
 
@@ -52,14 +52,14 @@ flowchart LR
 | **See the whole vault in 3D** | Notes are nodes, links are curved filaments, folders get colors. Works with Markdown notes and `.canvas` boards. |
 | **Move like in the core graph** | Left-drag pans, scroll zooms toward the cursor, right-drag orbits. A nav cluster (zoom, reset, help) sits in the corner. An orbit-first scheme is one setting away. |
 | **Four global themes** | *Soft dark* (bluish-slate glass), *OLED pure black* (`#000000`), *Light* (white), and *Tinted light* — with 5 tint swatches and a custom color picker for *Soft dark* and *Tinted light*. Applies across panel, cards, labels and every look. |
-| **Eighteen looks** | From a calm *Minimal* to compositions such as *Core*, *Nerve* and *Bridges*, colored by your topics. Hover to see it, click to open it; save, export and import your own. |
+| **Twenty-one looks** | From a calm *Minimal* to compositions such as *Core*, *Nerve* and *Bridges*, colored by your topics. Hover to see it, click to open it; save, export and import your own. |
 | **Watch agents work** | With Agent Pulse enabled, every file an agent reads or writes lights up. One color per agent, comets along links, rings, halos, heat. |
 | **Fly through it** | Click a node to fly there, search to jump, take the auto-tour (Wander), pick two notes for the shortest path, or let one of 14 camera movements run (`0.1×–4.0×`). |
 | **Cache visibility & cleanup** | See the exact position cache size (`B`/`KB`/`MB`/`GB`) and note count in both the panel (*Advanced*) and settings, with two-click clear. |
 | **Local and private** | No network requests, no telemetry. Details in [Privacy and security](#privacy-and-security). |
 
 <p align="center">
-  <img src="docs/assets/presets.png" alt="Twelve looks side by side, each labelled: Minimal, Core, Nerve, Timeline, Wave, Compass, Circuit, Islands, Vortex, Bridges, Mandala and Crystal" width="100%" />
+  <img src="docs/assets/presets.png" alt="All twenty-one looks side by side, each labelled, from Minimal and Core to Helix, Tree of life and Jellyfish" width="100%" />
 </p>
 
 <table>
@@ -167,7 +167,7 @@ To check that a release file was built from this repository, run `gh attestation
 |---|---|---|
 | Camera | Left-drag orbits | Graph-style controls by default: left-drag pans, right-drag or Alt/Shift + left-drag orbits. The orbit-first scheme stays as a setting |
 | Zoom | Scroll zoom | Zoom toward the cursor; nav cluster with zoom in, zoom out, reset view and a help card |
-| Looks | 8 | 12: new Core, Nerve, Timeline, Wave, Compass, Curtains, Blossom, Web, Cortex; from the original Galaxy, Supernova and a redrawn Minimal. Save, export and import your own |
+| Looks | 8 | 21, each with its own places, opening, camera sequence and tempo. Save, export and import your own |
 | Color groups | Terms and `-` negation | Plus `OR`, parentheses and `-( ... )` groups |
 | Languages | 6 | 12, including Turkish |
 | Agents | none | Native Agent Pulse rendering (see below) |
@@ -201,7 +201,7 @@ Turn on motion with the play button at the top of the panel. When you stop movin
 | **Pendulum, Breathing** | Small, calm movements |
 | **Horizontal → / ←, Vertical ↕, Diagonal ⤢, Multi-axis** | Plain orbits, safe at the poles |
 
-Adjust the speed from `0.1×` to `4.0×`. The **orbit center** is the graph center, the selected note or a specific note. Reduced motion pauses all of it.
+Adjust the speed from `0.1×` to `4.0×`; it is remembered per look. **Opening sound** adds a soft sound to the opening of each look (off by default). The **orbit center** is the graph center, the selected note or a specific note. Reduced motion pauses all of it.
 
 ### Presets
 
@@ -221,7 +221,15 @@ Hover over a look to see it, click to open it; every look has its own opening, c
 | **Bridges** (new) | Notes on one line in order of time, links as arches above it |
 | **Mandala** (new) | Notes on a rim, links woven through the middle |
 | **Crystal** (new) | Every topic a crystal growing out of the core |
-| Curtains, Blossom, Cortex, Web, Galaxy, Supernova | Under *More looks* |
+| **Helix** (new) | DNA: topics along the axis, notes are the pairs |
+| **Tree of life** (new) | One fibre per topic, from the root through the trunk into its bough |
+| **Jellyfish** (new) | Topics are its glowing arms |
+| **Cortex** (rebuilt) | A folded brain, topics are regions of its surface |
+| **Web** (rebuilt) | A spider's web with your notes as dew |
+| **Planets** (was Galaxy) | Every topic a planet on its orbit, some with rings |
+| **Supernova** (rebuilt) | The moment after the blast, every topic a plume |
+| **Northern lights** (was Curtains) | One long curtain of light, topics follow each other along it |
+| **Blossom** | Petals open around the center note |
 
 **Topics** are found in any vault from its folders, tags or links. Each keeps its color and its place while the vault grows; a new topic takes a free place and a new color, and a renamed folder keeps both.
 
@@ -474,7 +482,7 @@ Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dön�
 | **Kasanın tamamını 3D gör** | Notlar düğüm, bağlantılar kıvrımlı iplik olur; klasörler renk alır. Markdown notları ve `.canvas` tuvalleri desteklenir. |
 | **Çekirdek graf gibi gez** | Sol tuşla kaydır, tekerlekle imlece doğru yaklaş, sağ tuşla döndür. Köşede yakınlaştırma, sıfırlama ve yardım düğmeleri bulunur. İstersen döndürme öncelikli düzene geçersin. |
 | **Dört genel tema** | *Hafif koyu* (mavimsi arduvaz cam), *OLED saf siyah* (`#000000`), *Aydınlık* (beyaz) ve *Renkli aydınlık* — *Hafif koyu* ve *Renkli aydınlık* için 5 hazır ton ve özel renk seçici. Panele, kartlara, etiketlere ve bütün görünümlere uygulanır. |
-| **On sekiz görünüm** | Sakin *Sade*'den *Çekirdek*, *Sinir* ve *Köprüler* gibi kompozisyonlara; renkleri konularından gelir. Üzerine gelince gösterir, tıklayınca açar; kendi görünümünü de kaydedebilirsin. |
+| **Yirmi bir görünüm** | Sakin *Sade*'den *Çekirdek*, *Sinir* ve *Köprüler* gibi kompozisyonlara; renkleri konularından gelir. Üzerine gelince gösterir, tıklayınca açar; kendi görünümünü de kaydedebilirsin. |
 | **Ajanları iş başında izle** | Agent Pulse açıkken ajanın okuduğu ya da yazdığı her dosya yanar. Ajan başına bir renk, bağlantılar boyunca kayan kuyruklu yıldızlar, halkalar, haleler, ısı parıltısı. |
 | **İçinde uç** | Düğüme tıklayıp uç, aramayla atla, otomatik tura (Dolaş) çık, iki not seçip en kısa yolda uç ya da 14 kamera hareketinden birini (`0.1×–4.0×`) aç. |
 | **Önbellek takibi ve temizlik** | Konum önbelleğinin boyutunu (`B`/`KB`/`MB`/`GB`) ve not sayısını hem panelde (*Gelişmiş*) hem ayarlarda gör, iki tıkla temizle. |
@@ -578,7 +586,7 @@ Bir sürüm dosyasının bu depodan derlendiğini doğrulamak için: `gh attesta
 |---|---|---|
 | Kamera | Sol tuşla döndürme | Varsayılan graf tarzı kontrol: sol tuşla kaydırma, sağ tuşla ya da Alt/Shift + sol tuşla döndürme. Döndürme öncelikli düzen ayar olarak duruyor |
 | Yakınlaştırma | Tekerlek | İmlece doğru yakınlaşma; yakınlaştır, uzaklaştır, görünümü sıfırla ve yardım düğmeleri |
-| Ön ayarlar | 8 | 12: yeni Cortex, Synapse, Paper, Ink |
+| Görünümler | 8 | 21; her birinin kendi yerleşimi, açılışı, kamera sekansı ve temposu var. Kendininkini kaydet, dışa ve içe aktar |
 | Renk grupları | Terimler ve `-` ile dışlama | Ek olarak `OR`, parantez ve `-( ... )` grupları |
 | Diller | 6 | Türkçe dahil 12 |
 | Ajanlar | yok | Yerel Agent Pulse çizimi |
@@ -612,7 +620,7 @@ Hareketi panelin başındaki oynat düğmesiyle açarsın. Kameraya dokunmayı b
 | **Sarkaç, Nefes** | Küçük, sakin hareketler |
 | **Yatay → / ←, Dikey ↕, Çapraz ⤢, Çok eksenli** | Kutuplarda takılmayan düz dönüşler |
 
-Hızı `0.1×` ile `4.0×` arasında ayarlarsın. **Dönüş merkezi** grafın merkezi, seçili not ya da belirli bir nottur. Azaltılmış harekette hepsi durur.
+Hızı `0.1×` ile `4.0×` arasında ayarlarsın; her görünüm için ayrı hatırlanır. **Açılış sesi** her görünümün açılışına yumuşak bir ses ekler (varsayılan kapalı). **Dönüş merkezi** grafın merkezi, seçili not ya da belirli bir nottur. Azaltılmış harekette hepsi durur.
 
 ### Ön ayarlar
 
@@ -632,7 +640,15 @@ Hızı `0.1×` ile `4.0×` arasında ayarlarsın. **Dönüş merkezi** grafın m
 | **Köprüler** (yeni) | Notlar zaman sırasıyla bir çizgide, bağlantılar üstünde kemer |
 | **Mandala** (yeni) | Notlar çemberde, bağlantılar ortadan dokunur |
 | **Kristal** (yeni) | Her konu çekirdekten büyüyen bir kristal |
-| Işık perdesi, Açılım, Korteks, Ağ, Galaksi, Süpernova | *Diğer görünümler* altında |
+| **Sarmal** (yeni) | DNA: konular eksen boyunca, notlar basamaklar |
+| **Hayat ağacı** (yeni) | Kökten gövdeye, oradan kendi dalına konu başına bir lif |
+| **Denizanası** (yeni) | Konular onun ışıyan kolları |
+| **Korteks** (baştan yapıldı) | Kıvrımlı bir beyin, konular yüzeyinin bölgeleri |
+| **Ağ** (baştan yapıldı) | Notların çiy damlası olduğu örümcek ağı |
+| **Gezegenler** (eski Galaksi) | Her konu yörüngesinde bir gezegen, bazıları halkalı |
+| **Süpernova** (baştan yapıldı) | Patlamadan hemen sonraki an, her konu bir püskürme |
+| **Kutup ışıkları** (eski Işık perdesi) | Uzun bir ışık perdesi, konular boyunca art arda |
+| **Açılım** | Merkez notun çevresinde açılan taçyapraklar |
 
 **Konular** her kasada klasörlerden, etiketlerden ya da bağlantılardan bulunur. Kasa büyürken her konu rengini ve yerini korur; yeni konu boş bir yer ve yeni bir renk alır, adı değişen klasör ikisini de korur.
 

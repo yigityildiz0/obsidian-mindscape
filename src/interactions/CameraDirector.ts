@@ -5,7 +5,7 @@ import type { CruiseMode } from '../settings';
 import type { ControlScheme, DragModifiers } from './controlScheme';
 import { dragMode, orbitControlsMapping } from './controlScheme';
 import { progress01, safeFrameSeconds } from '../timing/frameClock';
-import { applyPose, entranceOf, reelFor, REST, sampleReel, type Pose, type Reel, type Stage } from './motion';
+import { applyPose, entranceOf, paceOf, reelFor, REST, sampleReel, type Pose, type Reel, type Stage } from './motion';
 
 function easeInOutCubic(t: number): number {
 	return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -709,7 +709,7 @@ export class CameraDirector {
 			const t = this.cruiseT;
 			const a = this.cruiseAnchor;
 			if (reel) {
-				applyPose(this.stage, sampleReel(reel, t * this.cruiseSpeed * REEL_PACE, this.pose), this.tmpOffset, this.camera.up, this.stageShift);
+				applyPose(this.stage, sampleReel(reel, t * this.cruiseSpeed * REEL_PACE * paceOf(this.motionLook), this.pose), this.tmpOffset, this.camera.up, this.stageShift);
 				this.pictureTurn.setFromAxisAngle(this.motionAxis, this.pose.spin);
 				this.controls.target.copy(this.stageTarget).add(this.stageShift);
 				this.camera.position.copy(this.controls.target).add(this.tmpOffset);

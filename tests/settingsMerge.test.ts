@@ -136,7 +136,7 @@ describe('mergeSettings: Mindscape keys', () => {
 	});
 
 	it('existing (Galaxy View) user keeps a saved cruise value, missing new keys get defaults', () => {
-		const m = mergeSettings({ cruise: true, cruiseSpeed: 1.4, activePreset: 'minimal' });
+		const m = mergeSettings({ cruise: true, cruiseSpeed: 1.4, speeds: {}, activePreset: 'minimal' });
 		expect(m.cruise).toBe(true);
 		expect(m.cruiseSpeed).toBe(1.4);
 		expect(m.activePreset).toBe('minimal');

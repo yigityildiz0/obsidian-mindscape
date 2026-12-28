@@ -354,60 +354,6 @@ export function compass(kit: Kit): void {
 	out.dial = ball * 1.2;
 }
 
-export function curtains(kit: Kit): void {
-	const { R, n, centre, members, order, f, out, plan } = kit;
-	// every topic is a curtain of light; curtains cross in front of and behind each other
-	kit.put(centre, [0, 0, 0]);
-	members[0]!.forEach((i, j) => kit.put(i, [Math.cos(GOLDEN * j) * 34, (kit.rnd(i, 'y') - 0.5) * 46, Math.sin(GOLDEN * j) * 34]));
-	const groups = [...new Set(order.map((k) => plan.topic[k]!))];
-	groups.forEach((g, j) => {
-		const ks = order.filter((k) => plan.topic[k] === g);
-		const hub = plan.hubs[ks[0]!]!;
-		const total = ks.reduce((s, k) => s + members[k]!.length + 1, 0);
-		const half = R * (0.55 + 0.75 * Math.sqrt(total / n));
-		const turn = ((j * 0.618034) % 1) * Math.PI + 0.25; // a new topic hangs in the widest gap, the others stay
-		const level = ((j * 0.754878 + 0.5) % 1) * 2 - 1;
-		const tall = R * (0.12 + 0.02 * Math.sqrt(total));
-		const [p1, p2] = [kit.rnd(hub, 'p1') * TAU, kit.rnd(hub, 'p2') * TAU];
-		const surface = (s: number, h: number): V3 => {
-			const along = s * half;
-			const fold = Math.sin(s * 3.4 + p1 + h * 0.5) * R * 0.2 + Math.sin(s * 7.9 + p2) * R * 0.055;
-			const y = level * R * 0.5 + Math.sin(s * 2.6 + p2) * R * 0.16 + h * tall * (1 - 0.35 * s * s);
-			return [Math.cos(turn) * along - Math.sin(turn) * fold, y, Math.sin(turn) * along + Math.cos(turn) * fold];
-		};
-		let c = 0;
-		for (const k of ks) {
-			const list = [kit.hub(k), ...members[k]!];
-			const [s0, s1] = [(c / total) * 1.9 - 0.95, ((c + list.length) / total) * 1.9 - 0.95];
-			c += list.length;
-			list.forEach((i, m) => {
-				const s = m === 0 ? (s0 + s1) / 2 : lerp(s0, s1, (m - 0.5) / Math.max(list.length - 1, 1));
-				const level2 = m === 0 ? 0 : (((m * 0.618034) % 1) * 2 - 1) * 0.9;
-				kit.put(i, surface(s, level2));
-				if (m > 0) kit.twig(i, (t) => surface(lerp((s0 + s1) / 2, s, t), level2 * t));
-			});
-			kit.accent(k, (t) => surface(lerp(s0, s1, t), 1));
-			const h = kit.at(kit.hub(k));
-			for (let q = 0; q < 2; q++) thread(f, [0, 0, 0], mul(h, 0.3), add(mul(h, 0.75), [0, 24 - 48 * q, 0]), h, 18, 4, { from: centre, to: kit.hub(k), fade: [0.16, 0.3], white: [0.15, 0], seed: kit.rnd(kit.hub(k), `c${q}`), sway: 1 });
-			kit.stem(k, (t) => bezier([0, 0, 0], mul(h, 0.3), mul(h, 0.75), h, t));
-		}
-		// long threads make the hem, short ones hang across
-		for (let q = 0; q < 11; q++) {
-			const h = Math.sign(q - 5) * Math.pow(Math.abs(q - 5) / 5, 0.6);
-			const s = kit.rnd(hub, `l${q}`);
-			const glow = q === 0 || q === 10 ? 0.55 : 0.1;
-			stroke(f, (t) => surface(lerp(-1.08, 1.08, t), h + wander(t, s, 1) * (q === 0 || q === 10 ? 0.02 : 0.16)), 60, { from: hub, to: hub, fade: [glow, glow], white: [q === 10 ? 0.2 : 0, q === 10 ? 0.2 : 0], seed: s, sway: 2.4 });
-		}
-		for (let q = 0; q < 170; q++) {
-			const s = ((q + 0.8 * kit.rnd(hub, `j${q}`)) / 170) * 2.16 - 1.08;
-			const top = 1.05 + 0.75 * Math.pow(kit.rnd(hub, `h${q}`), 2);
-			stroke(out.decor, (t) => surface(s, lerp(-1, top, t)), 5, { from: hub, to: hub, fade: [0.3, 0], seed: kit.rnd(hub, `v${q}`), sway: 2 });
-		}
-	});
-	kit.haze(300, R * 1.4);
-	for (const i of members[0]!) kit.twig(i, (t) => mul(kit.at(i), t));
-}
-
 export function blossom(kit: Kit): void {
 	const { R, centre, members, order, f, out, plan } = kit;
 	// petals open around the centre in three tiers; notes sit on their rims and veins

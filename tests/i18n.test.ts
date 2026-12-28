@@ -26,6 +26,7 @@ const ALWAYS_SAME = new Set([
 /** Genuine cognates / loanwords that a language really writes the same way as English. */
 const SAME_OK: Partial<Record<Lang, string[]>> = {
 	de: [
+		'preset.name.helix',
 		'panel.selDepth',
 		'panel.sec.bloom',
 		'panel.sec.cruise',
@@ -41,10 +42,10 @@ const SAME_OK: Partial<Record<Lang, string[]>> = {
 		'cruise.mode.horizontal',
 		'cruise.mode.horizontal-rev',
 	],
-	it: ['panel.sec.tour', 'q.auto', 'card.tag', 'set.language.auto', 'preset.name.supernova'],
+	it: ['quick.volume', 'panel.sec.tour', 'q.auto', 'card.tag', 'set.language.auto', 'preset.name.supernova'],
 	es: ['q.auto', 'set.language.auto', 'preset.name.supernova', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
-	pt: ['card.tag', 'preset.name.supernova', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
-	fr: ['preset.name.circuit', 'preset.name.vortex', 'preset.name.cortex', 'preset.name.synapse', 'preset.name.supernova', 'preset.name.minimal', 'q.auto', 'set.language.auto', 'card.tagNotes', 'hud.notes', 'panel.group.galaxies', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
+	pt: ['quick.volume', 'card.tag', 'preset.name.supernova', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
+	fr: ['quick.volume', 'preset.name.circuit', 'preset.name.vortex', 'preset.name.cortex', 'preset.name.synapse', 'preset.name.supernova', 'preset.name.minimal', 'q.auto', 'set.language.auto', 'card.tagNotes', 'hud.notes', 'panel.group.galaxies', 'cruise.mode.diagonal', 'cruise.mode.horizontal', 'cruise.mode.horizontal-rev', 'cruise.mode.vertical'],
 	tr: ['preset.name.hologram'],
 	pl: ['preset.name.hologram', 'q.auto', 'set.language.auto', 'card.tag', 'tour.stop'],
 };

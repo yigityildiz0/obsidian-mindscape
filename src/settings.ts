@@ -133,7 +133,12 @@ export interface GalaxySettings {
 	look: LookSettings;
 	space: SpaceSettings;
 	cruise: boolean;
-	cruiseSpeed: number; // 巡航角速度倍率
+	cruiseSpeed: number; // 巡航角速度倍率（当前外观）
+	/** Speed chosen in each look; a look that is missing moves at its own pace. */
+	speeds: Record<string, number>;
+	/** Soft sound while a look opens. */
+	sound: boolean;
+	soundVolume: number;
 	/** Auto-orbit axis and direction mode. */
 	cruiseMode: CruiseMode;
 	/** Auto-orbit center target: whole graph center, selected note, or a pinned note. */
@@ -237,6 +242,9 @@ export const DEFAULT_SETTINGS: GalaxySettings = {
 	// Every look moves in its own way from the start; a saved choice stays as it is.
 	cruise: true,
 	cruiseSpeed: 1,
+	speeds: {},
+	sound: false,
+	soundVolume: 0.5,
 	cruiseMode: 'cinema',
 	cruisePivot: 'center',
 	cruisePivotNode: '',
@@ -446,7 +454,11 @@ export function mergeSettings(saved: unknown): GalaxySettings {
 			clusterClouds: num(s.space?.['clusterClouds'], d.space.clusterClouds),
 		},
 		cruise: typeof sv.cruise === 'boolean' ? sv.cruise : d.cruise,
-		cruiseSpeed: Math.min(Math.max(num((sv as Record<string, unknown>)['cruiseSpeed'], d.cruiseSpeed), 0.1), 4),
+		// before 1.7 there was one speed for all looks, made for plain orbits
+		cruiseSpeed: sv.speeds ? Math.min(Math.max(num((sv as Record<string, unknown>)['cruiseSpeed'], d.cruiseSpeed), 0.1), 4) : d.cruiseSpeed,
+		speeds: Object.fromEntries(Object.entries(sv.speeds && typeof sv.speeds === 'object' ? sv.speeds : {}).filter(([, v]) => typeof v === 'number' && v >= 0.1 && v <= 4).slice(0, 200)),
+		sound: sv.sound === true,
+		soundVolume: Math.min(Math.max(num((sv as Record<string, unknown>)['soundVolume'], d.soundVolume), 0), 1),
 		// 1.6 and older: a turned-off cruise still carries the old default direction, nobody chose it
 		cruiseMode: sv.cruise === false && !sv.atlas && (sv as Record<string, unknown>)['cruiseMode'] === 'horizontal' ? d.cruiseMode : CRUISE_MODES.includes((sv as Record<string, unknown>)['cruiseMode'] as CruiseMode)
 			? ((sv as Record<string, unknown>)['cruiseMode'] as CruiseMode)

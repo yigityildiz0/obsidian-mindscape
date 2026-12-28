@@ -80,7 +80,7 @@ let candidates: Candidate[] | null = null;
 function candidateColors(): Candidate[] {
 	if (candidates) return candidates;
 	const out = new Map<string, Candidate>();
-	for (const [L, C] of [[0.78, 0.14], [0.7, 0.17], [0.86, 0.11], [0.62, 0.19]] as const) {
+	for (const [L, C] of [[0.78, 0.14], [0.7, 0.17], [0.86, 0.11], [0.62, 0.19], [0.56, 0.14], [0.9, 0.07]] as const) {
 		for (let h = 0; h < 360; h += 12) {
 			const a = ((h + 25) * Math.PI) / 180;
 			const hex = labToHex([L, Math.cos(a) * C, Math.sin(a) * C]);
@@ -95,12 +95,18 @@ export function pickColor(used: readonly string[], palette: readonly string[] = 
 	const own = palette.find((c) => used.every((u) => labDistance(hexToLab(c), hexToLab(u)) > 0.09));
 	if (own) return own.toLowerCase();
 	const taken = used.map((c) => VISIONS.map((v) => seenAs(c, v)));
+	// with hundreds of topics every colour is taken: then the one used least comes round again
+	const uses = new Map<string, number>();
+	for (const c of used) uses.set(c.toLowerCase(), (uses.get(c.toLowerCase()) ?? 0) + 1);
 	let best = '';
 	let bestScore = -Infinity;
-	candidateColors().forEach((c, i) => {
+	const all = candidateColors();
+	// the last two rows are darker and paler: only for vaults that have used up the clear ones
+	const clear = all.length - 60;
+	(used.length < clear ? all.slice(0, clear) : all).forEach((c, i) => {
 		let near = 0.42; // far enough is enough: order of the list decides then
 		for (const u of taken) for (let v = 0; v < VISIONS.length; v++) near = Math.min(near, labDistance(c.labs[v]!, u[v]!) * VISION_WEIGHT[v]!);
-		const score = near - i * 0.0004;
+		const score = near - i * 0.0004 - (uses.get(c.hex.toLowerCase()) ?? 0);
 		if (score > bestScore) [best, bestScore] = [c.hex, score];
 	});
 	return best;

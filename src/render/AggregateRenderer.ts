@@ -40,7 +40,7 @@ import { NEUTRAL } from './palette';
 import type { NodeColorFn } from './palette';
 import { buildFieldStars, buildStarfield, createStarDiscTexture, disposeStarfield, fieldStarSize, Twinkler } from './starfield';
 import { FormLayer, type FormPalette } from './FormLayer';
-import { routeBetween } from '../layout/forms/routes';
+import { alongPath, lengths, routeBetween } from '../layout/forms/routes';
 import type { GraphDisplayTransform } from './graphTransform';
 import { fillLinkPositions, fillRevealLinkAttributes, segsFor } from './linkCurves';
 
@@ -1031,6 +1031,32 @@ export class AggregateRenderer {
 		this.buildSelLayer();
 	}
 
+	/** Segments of a highlighted link: more in a form, where it follows the threads. */
+	private get lightK(): number {
+		return this.data.sculpture ? Math.max(this.linkK, 26) : this.linkK;
+	}
+
+	/** Highlighted links run along the threads of the open form, elsewhere on the usual curve. */
+	private fillLit(out: Float32Array, links: readonly ({ source: number; target: number } | undefined)[]): void {
+		const K = this.lightK;
+		if (!this.data.sculpture || this.motion) return fillLinkPositions(out, this.renderPositions, links, K, this.linkCurvature);
+		const p = this.litPoint;
+		links.forEach((l, li) => {
+			const way = l ? this.signalRoute(l.source, l.target) : null;
+			if (!l || !way) return fillLinkPositions(out.subarray(li * K * 6, (li + 1) * K * 6), this.renderPositions, [l], K, this.linkCurvature);
+			const run = lengths(way);
+			let o = li * K * 6;
+			for (let s = 0; s < K; s++) for (const e of [s, s + 1]) {
+				alongPath(way, run, e / K, p);
+				out[o++] = p.x;
+				out[o++] = p.y;
+				out[o++] = p.z;
+			}
+		});
+	}
+
+	private readonly litPoint = { x: 0, y: 0, z: 0 };
+
 	private buildSelLayer(): void {
 		this.selLinkIdx = [...this.selTier1, ...this.selTier2];
 		this.selLinks = this.selLinkIdx.map((i) => this.data.links[i]);
@@ -1093,7 +1119,7 @@ export class AggregateRenderer {
 	private updateSelPositions(): void {
 		if (!this.selGeometry || this.selLinks.length === 0) return;
 		const attr = this.selGeometry.getAttribute('position') as BufferAttribute;
-		fillLinkPositions(attr.array as Float32Array, this.renderPositions, this.selLinks, this.linkK, this.linkCurvature);
+		this.fillLit(attr.array as Float32Array, this.selLinks);
 		attr.needsUpdate = true;
 	}
 
@@ -1104,7 +1130,7 @@ export class AggregateRenderer {
 	setHoverLinks(linkIdx: number[]): void {
 		this.hoverLinks = linkIdx.map((i) => this.data.links[i]);
 		const m = this.hoverLinks.length;
-		const vertsPerLink = this.linkK * 2;
+		const vertsPerLink = this.lightK * 2;
 		const verts = m * vertsPerLink;
 		if (m === 0) {
 			if (this.hoverSegments) this.hoverSegments.visible = false;
@@ -1169,9 +1195,9 @@ export class AggregateRenderer {
 	private updateHoverPositions(): void {
 		if (!this.hoverGeometry || this.hoverLinks.length === 0) return;
 		const attr = this.hoverGeometry.getAttribute('position') as BufferAttribute;
-		fillLinkPositions(attr.array as Float32Array, this.renderPositions, this.hoverLinks, this.linkK, this.linkCurvature);
+		this.fillLit(attr.array as Float32Array, this.hoverLinks);
 		attr.clearUpdateRanges();
-		attr.addUpdateRange(0, this.hoverLinks.length * this.linkK * 6);
+		attr.addUpdateRange(0, this.hoverLinks.length * this.lightK * 6);
 		attr.needsUpdate = true;
 	}
 

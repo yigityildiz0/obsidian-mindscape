@@ -37,6 +37,7 @@ import { TourDirector } from '../tour/TourDirector';
 import { ControlPanel } from '../overlay/ControlPanel';
 import type { StylePreset } from '../render/stylePresets';
 import { FORM_PHYSICS, STYLE_PRESETS } from '../render/stylePresets';
+import { OpeningSound } from '../audio/openingSound';
 import { OPENINGS, placeGlide, placeOpening, type OpeningStage } from '../render/openings';
 import { buildForm, type FormId } from '../layout/forms';
 import { OverlayManager } from '../overlay/OverlayManager';
@@ -208,11 +209,15 @@ export class GraphController {
 		this.store.onRenamed = (from, to, folder) => {
 			if (renameInAtlas(this.settings.atlas, from, to, folder)) this.saveSoon();
 		};
+		this.adoptRedesign();
+		this.settings.cruiseSpeed = this.settings.speeds[this.settings.activePreset] ?? 1;
 		this.planClusters();
 		this.applyColorFn();
+		const places = this.store.data.clusters?.targets;
+		if (places) this.store.positions.set(places); // a composition is known in advance: no layout to wait for
 		renderer.setData(this.store.data, this.store.positions);
 		renderer.setGhostLinks(this.settings.showGhostEdges ? this.store.ghostLinks : []);
-		const fits = warm && this.positionsFitPlan();
+		const fits = !!places || (warm && this.positionsFitPlan());
 		this.initLayout(fits ? 0.06 : 1);
 		this.syncPin();
 
@@ -244,6 +249,7 @@ export class GraphController {
 			removeObject: (o) => renderer.removeObject(o),
 			nodePosition: (i, out) => renderer.nodePosition(i, out),
 			linkCurvature: () => renderer.linkCurvatureAmount,
+			route: (a, b) => (renderer.inMotion ? null : renderer.signalRoute(a, b)),
 			pixelScale: () => renderer.pointPixelScale,
 		});
 		this.bindReducedMotion();
@@ -470,7 +476,9 @@ export class GraphController {
 			if (this.reframe && this.selected < 0 && this.director?.untouched) this.returnToCentre();
 			this.reframe = false;
 			// 沉降时刻：写暖启动缓存（坐标取整 1 位小数，控制 data.json 体积）
-			this.settings.positionCache = mergePositionCache(this.settings.positionCache, this.store.data.nodes, this.store.positions, (id) =>
+			// the places of a composition are worked out from the vault each time: nothing to store
+			if (this.store.data.clusters?.targets) this.settings.positionCache = {};
+			else this.settings.positionCache = mergePositionCache(this.settings.positionCache, this.store.data.nodes, this.store.positions, (id) =>
 				this.app.vault.getAbstractFileByPath(id) !== null,
 			);
 			this.saveSoon();
@@ -700,6 +708,8 @@ export class GraphController {
 		this.emptyEl ??= this.contentEl.createDiv({ cls: 'gx-empty', attr: { role: 'status' } });
 		this.emptyEl.empty();
 		const filtered = this.store.isFiltered();
+		const art = this.emptyEl.createDiv({ cls: 'gx-empty-art', attr: { 'aria-hidden': 'true' } });
+		for (let i = 0; i < 3; i++) art.createDiv();
 		this.emptyEl.createDiv({ cls: 'gx-empty-title', text: t(filtered ? 'empty.filtered' : 'empty.title') });
 		this.emptyEl.createDiv({ cls: 'gx-empty-text', text: t(filtered ? 'empty.filteredText' : 'empty.text') });
 	}
@@ -1051,7 +1061,7 @@ export class GraphController {
 		const { director, settings: s } = this;
 		if (!director) return;
 		director.cruiseEnabled = s.cruise;
-		director.cruiseSpeed = s.cruiseSpeed;
+		director.cruiseSpeed = this.preview ? (s.speeds[this.preview.id] ?? 1) : s.cruiseSpeed;
 		director.cruiseMode = s.cruiseMode;
 		director.motionLook = this.lookId();
 		director.motionAxis.set(...((this.preview?.data ?? this.store.data).sculpture?.axis ?? [0, 1, 0]));
@@ -1125,7 +1135,8 @@ export class GraphController {
 		this.dropPreview();
 		if (!fresh) this.stashLook();
 		// a look comes back the way it was left, unless its defaults are asked for
-		const state: LookState = fresh ? p : (this.settings.lookOverrides[p.id] ?? p);
+		const state: LookState = fresh ? p : this.stateOf(p);
+		this.settings.cruiseSpeed = this.settings.speeds[p.id] ?? 1;
 		Object.assign(this.settings.bloom, state.bloom);
 		Object.assign(this.settings.physics, state.physics);
 		Object.assign(this.settings.look, state.look);
@@ -1143,8 +1154,29 @@ export class GraphController {
 		if (this.settings.look.form !== 'none' && this.store.data.nodes.length > 0 && !this.store.data.clusters?.targets) new Notice(t('look.tooFew'));
 		this.clearSelection();
 		this.playOpening(shown);
-		this.saveSoon();
+		this.saveNow(); // chosen looks survive even if the app is closed right away
 	}
+
+	/** What was changed in a look; changes made to an older version of it that worked differently no longer fit. */
+	private stateOf(p: StylePreset): LookState {
+		const own = this.settings.lookOverrides[p.id];
+		return own && own.look.form === p.look.form ? own : p;
+	}
+
+	/** The active look was redesigned since the last session: take its new values. */
+	private adoptRedesign(): void {
+		const s = this.settings;
+		const p = STYLE_PRESETS.find((x) => x.id === s.activePreset);
+		if (!p || p.look.form === s.look.form) return;
+		Object.assign(s.bloom, p.bloom);
+		Object.assign(s.physics, p.physics);
+		Object.assign(s.look, p.look);
+		Object.assign(s.space, p.space);
+		s.showStarfield = p.starfield;
+		delete s.lookOverrides[p.id];
+	}
+
+	private readonly sound = new OpeningSound(() => this.contentEl.ownerDocument.defaultView ?? window);
 
 	private frameLook(p: StylePreset | undefined): void {
 		this.director?.setFramingElev(p?.frameElevDeg ?? 18, p?.frameSide, p?.frameTurnDeg, p?.swingDeg, p?.frameZoom);
@@ -1191,6 +1223,7 @@ export class GraphController {
 		director.playEntrance(look, f.center, f.radius, seconds + 0.8, () => director.beginFocusOrbit(null));
 		this.reframe = !this.layout.isSettled() && !this.store.data.clusters?.targets;
 		this.shot = this.reducedMotion ? null : { elapsedMs: 0, durMs: seconds * 1000, fromBloom: this.settings.bloom.strength * 1.5 };
+		if (this.settings.sound && !this.paused) this.sound.play(look, seconds, this.settings.soundVolume);
 		this.frameLoop?.resetClock();
 		this.requestRender();
 	}
@@ -1285,14 +1318,14 @@ export class GraphController {
 			return;
 		}
 		this.previewTimer = window.setTimeout(() => {
-			const p = { ...preset, ...this.settings.lookOverrides[preset.id] };
+			const p = { ...preset, ...this.stateOf(preset) };
 			this.previewLight(preset);
 			this.showPreview(p);
 		}, 160);
 	}
 
 	private previewLight(preset: StylePreset): void {
-		const p: StylePreset = { ...preset, ...this.settings.lookOverrides[preset.id] }; // what a click would give
+		const p: StylePreset = { ...preset, ...this.stateOf(preset) }; // what a click would give
 		const r = this.renderer;
 		if (!r) return;
 		r.setBloomParams(p.bloom);
@@ -2289,7 +2322,15 @@ export class GraphController {
 			onResetLooks: (all) => this.resetLooks(all),
 			onExportLooks: (i) => this.exportLooks(i),
 			onImportLooks: (text) => this.importLooks(text),
+			onSound: (on) => {
+				if (on) this.sound.play(this.lookId(), 2.4, this.settings.soundVolume);
+				else if (on === false) this.sound.fade(0.3);
+				this.saveSoon();
+			},
 			onCruiseSpeed: () => {
+				const { speeds, activePreset, cruiseSpeed } = this.settings;
+				if (cruiseSpeed === 1) delete speeds[activePreset];
+				else speeds[activePreset] = cruiseSpeed;
 				this.applyCruise();
 				this.saveSoon();
 			},
@@ -2574,6 +2615,8 @@ export class GraphController {
 		this.emptyEl = null;
 		this.preview?.layout?.dispose();
 		this.preview = null;
+		window.clearTimeout(this.previewTimer);
+		this.sound.dispose();
 		this.overlay?.dispose();
 		this.overlay = null;
 		this.pulses?.dispose();

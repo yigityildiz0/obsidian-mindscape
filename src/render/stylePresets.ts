@@ -39,7 +39,6 @@ export interface StylePreset {
 }
 
 /** Shown first in the panel; the other looks wait behind "more". */
-export const FEATURED_PRESETS: readonly string[] = ['minimal', 'reactor', 'nerve', 'stream', 'wave', 'compass', 'circuit', 'isles', 'vortex', 'bridges', 'mandala', 'crystal'];
 
 /** Forms place the notes themselves; the forces only smooth the way there. */
 export const FORM_PHYSICS: PhysicsSettings = { repel: 20, linkDistance: 30, linkStrength: 0.1, centerPull: 0, flatten: 0, coreGravity: 0, spiral: 0, cortex: 0, cluster: 0.8 };
@@ -89,7 +88,7 @@ export const STYLE_PRESETS: StylePreset[] = [
 		look: { nodeSize: 0.75, linkOpacity: 0.05, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'dot', linkFocus: 1, depth: 0.5, form: 'compass', fibres: 0.9, motion: 1 },
 	},
 	{
-		id: 'ribbon', name: '光幕', nameEn: 'Curtains', starfield: false, theme: 'aurora', frameElevDeg: 10, frameSide: 0.25, frameTurnDeg: -90, swingDeg: 60,
+		id: 'ribbon', name: '光幕', nameEn: 'Curtains', starfield: false, theme: 'aurora', frameElevDeg: 4, frameSide: 0.25, frameTurnDeg: -90, swingDeg: 60, frameZoom: 1.3,
 		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
 		bloom: { strength: 0.5, radius: 0.55, threshold: 0.1 },
 		physics: FORM_PHYSICS,
@@ -145,34 +144,59 @@ export const STYLE_PRESETS: StylePreset[] = [
 		look: { nodeSize: 0.75, linkOpacity: 0.05, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'core', linkFocus: 1, depth: 0.5, form: 'crystal', fibres: 0.8, motion: 1 },
 	},
 	{
-		// The Minimal look of 1.4: one woven net shaped by the links alone
-		id: 'web', name: '网', nameEn: 'Web', starfield: false, theme: 'matrix', frameElevDeg: 18,
+		// A spider's web with dew
+		id: 'web', name: '蛛网', nameEn: 'Web', starfield: false, theme: 'matrix', frameElevDeg: 10, frameSide: 0.15, frameTurnDeg: -90, swingDeg: 60, frameZoom: 1.08,
 		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
-		bloom: { strength: 0, radius: 0.3, threshold: 0.3 },
-		physics: { repel: 210, linkDistance: 45, linkStrength: 1.6, centerPull: 0.03, flatten: 0, coreGravity: 0.14, spiral: 0, cortex: 0, cluster: 0 },
-		look: { nodeSize: 0.92, linkOpacity: 0.12, linkCurve: 0.24, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
+		bloom: { strength: 0.25, radius: 0.45, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.75, linkOpacity: 0.03, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.5, form: 'web', fibres: 0.85, motion: 1 },
 	},
 	{
-		id: 'galaxy', name: '银河', nameEn: 'Galaxy', starfield: true, theme: 'hubble', frameElevDeg: 50,
-		space: { nebula: 0.35, fieldStars: 0.25, clusterClouds: 0.3 },
-		bloom: { strength: 0.35, radius: 0.35, threshold: 0.22 },
-		physics: { repel: 170, linkDistance: 55, linkStrength: 1.1, centerPull: 0.05, flatten: 0.55, coreGravity: 0.1, spiral: 0.02, cortex: 0, cluster: 0 },
-		look: { nodeSize: 1, linkOpacity: 0.14, linkCurve: 0.35, twinkle: 0.5, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
+		// Every topic a planet; keeps the id of the old Galaxy look
+		id: 'galaxy', name: '行星', nameEn: 'Planets', starfield: false, theme: 'hubble', frameElevDeg: 34, frameSide: 0.2, frameZoom: 1.2,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.35, radius: 0.45, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.62, linkOpacity: 0.03, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.5, form: 'galaxy', fibres: 0.85, motion: 1 },
 	},
 	{
-		id: 'supernova', name: '超新星', nameEn: 'Supernova', starfield: false, theme: 'sunset', frameElevDeg: 22,
-		space: { nebula: 0.45, fieldStars: 0.2, clusterClouds: 0.4 },
-		bloom: { strength: 0.4, radius: 0.4, threshold: 0.3 },
-		physics: { repel: 260, linkDistance: 62, linkStrength: 1.1, centerPull: 0.03, flatten: 0, coreGravity: -0.08, spiral: 0, cortex: 0, cluster: 0 },
-		look: { nodeSize: 1.15, linkOpacity: 0.11, linkCurve: 0.3, twinkle: 1.5, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
+		// The moment after the blast
+		id: 'supernova', name: '超新星', nameEn: 'Supernova', starfield: false, theme: 'sunset', frameElevDeg: 16, frameSide: 0.3, frameZoom: 0.86,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.42, radius: 0.45, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.7, linkOpacity: 0.03, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.5, form: 'supernova', fibres: 0.85, motion: 1 },
 	},
-	// —— Mindscape additions ——
 	{
-		// Brain: two hemispheres with a midline gap, folders spread into lobes, soft pink-violet glow
-		id: 'cortex', name: '皮层', nameEn: 'Cortex', starfield: false, theme: 'cortex', frameElevDeg: 30, frameSide: 0,
-		space: { nebula: 0.12, fieldStars: 0, clusterClouds: 0.3 },
-		bloom: { strength: 0.45, radius: 0.55, threshold: 0.2 },
-		physics: { repel: 90, linkDistance: 34, linkStrength: 0.35, centerPull: 0, flatten: 0, coreGravity: 0, spiral: 0, cortex: 0.8, cluster: 0 },
-		look: { nodeSize: 0.9, linkOpacity: 0.1, linkCurve: 0.25, twinkle: 0.3, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 0, depth: 0, form: 'none', fibres: 0.9, motion: 1 },
+		// A brain: topics are regions of its folds
+		id: 'cortex', name: '皮层', nameEn: 'Cortex', starfield: false, theme: 'cortex', frameElevDeg: 16, frameSide: 0, frameTurnDeg: -62, frameZoom: 1.12,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.35, radius: 0.45, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.7, linkOpacity: 0.04, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.5, form: 'cortex', fibres: 0.85, motion: 1 },
+	},
+	{
+		// DNA: notes are the pairs
+		id: 'helix', name: '双螺旋', nameEn: 'Helix', starfield: false, theme: 'synapse', frameElevDeg: 12, frameSide: 0.1, frameTurnDeg: -90, swingDeg: 70, frameZoom: 1.1,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.35, radius: 0.45, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.8, linkOpacity: 0.03, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'core', linkFocus: 1, depth: 0.5, form: 'helix', fibres: 0.85, motion: 1 },
+	},
+	{
+		// One fibre per topic from the root into its bough
+		id: 'tree', name: '生命树', nameEn: 'Tree of life', starfield: false, theme: 'aurora', frameElevDeg: 12, frameSide: 0.2, frameZoom: 0.98,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.35, radius: 0.45, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.72, linkOpacity: 0.03, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.5, form: 'tree', fibres: 0.85, motion: 1 },
+	},
+	{
+		// Topics are the arms of a jellyfish
+		id: 'jelly', name: '水母', nameEn: 'Jellyfish', starfield: false, theme: 'cyber', frameElevDeg: 8, frameSide: 0.2, frameZoom: 0.92,
+		space: { nebula: 0, fieldStars: 0, clusterClouds: 0 },
+		bloom: { strength: 0.4, radius: 0.45, threshold: 0.2 },
+		physics: FORM_PHYSICS,
+		look: { nodeSize: 0.7, linkOpacity: 0.03, linkCurve: 0.3, twinkle: 0, sizeBy: 'degree', nodeStyle: 'orb', linkFocus: 1, depth: 0.5, form: 'jelly', fibres: 0.85, motion: 1 },
 	},
 ];

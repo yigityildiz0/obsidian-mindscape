@@ -115,11 +115,14 @@ export const OPENINGS: Readonly<Record<string, { seconds: number; place: Place }
 		const k = 1 + (1.15 / Math.max(far(i, s), 0.12) - 1) * (1 - smooth(t));
 		rotate(o, s, 2.2 * (1 - out3(clamp(u * 1.05))), Math.min(k, 9));
 	} },
-	// curtains fall one by one
-	ribbon: { seconds: 3, place: (i, u, s, o) => {
-		const t = own(u, s.turn[i]! * 0.7 + 0.3 * clamp((o.x - s.centre[0]) / (s.radius * 2.4) + 0.5), 0.5);
-		o.y += s.radius * 1.7 * (1 - settle(t));
-		o.x += s.radius * 0.1 * Math.sin(t * TAU) * (1 - t);
+	// the lights are lit from one end of the sky to the other
+	ribbon: { seconds: 3.4, place: (i, u, s, o) => {
+		const x = clamp((o.x - s.centre[0]) / (s.radius * 2.6) + 0.5);
+		const t = own(u, x * 0.8 + 0.2 * s.rnd(i, 'lit'), 0.45);
+		const k = settle(t);
+		o.y = s.centre[1] + (o.y - s.centre[1]) * (0.35 + 0.65 * k);
+		o.z += s.radius * 0.35 * Math.sin(t * TAU) * (1 - t);
+		o.x += s.radius * 0.5 * (1 - smooth(t)) * (x - 1);
 	} },
 	// a bud that opens
 	petals: { seconds: 3.2, place: (i, u, s, o) => {
@@ -165,23 +168,51 @@ export const OPENINGS: Readonly<Record<string, { seconds: number; place: Place }
 	} },
 	// crystals shoot out of the core
 	crystal: { seconds: 2.8, place: grow((i, s) => s.turn[i]! * 0.7 + s.rank[i]! * 0.3, 0.45) },
-	web: { seconds: 2.6, place: (i, u, s, o) => fromCentre(s, o, settle(own(u, s.rnd(i, 'web') * 0.8, 0.6))) },
-	// a disc that winds up out of a cloud
-	galaxy: { seconds: 3.4, place: (i, u, s, o) => {
-		const t = smooth(own(u, far(i, s) * 0.5, 0.75));
-		o.y = s.centre[1] + (o.y - s.centre[1]) * (1 + 3 * (1 - t));
-		rotate(o, s, 3.6 * (1 - t) * (1.2 - far(i, s)), 0.35 + 0.65 * t);
+	// spun from the middle outwards, turn by turn
+	web: { seconds: 3.4, place: (i, u, s, o) => {
+		const t = smooth(own(u, far(i, s) * 0.75, 0.5));
+		rotate(o, s, -2.4 * (1 - t), 0.02 + 0.98 * t);
+	} },
+	// dust gathers into planets while they swing onto their orbits
+	galaxy: { seconds: 3.6, place: (i, u, s, o) => {
+		const p = s.isHub(i) ? -1 : s.parent[i]!;
+		const t = smooth(own(u, s.turn[i]! * 0.4, 0.7));
+		if (p >= 0) {
+			const w = 1 + 3.4 * (1 - t) * (0.5 + s.rnd(i, 'dust'));
+			o.x = s.target[p * 3]! + (o.x - s.target[p * 3]!) * w;
+			o.y = s.target[p * 3 + 1]! + (o.y - s.target[p * 3 + 1]!) * w;
+			o.z = s.target[p * 3 + 2]! + (o.z - s.target[p * 3 + 2]!) * w;
+		}
+		rotate(o, s, -3.2 * (1 - out3(clamp(u * 1.02))), 0.5 + 0.5 * t);
 	} },
 	// everything falls into one point, then the blast
 	supernova: { seconds: 3, place: (i, u, s, o) => {
 		if (u < 0.34) return fromCentre(s, o, 1.25 * (1 - smooth(u / 0.34)) + 0.02);
 		fromCentre(s, o, 0.02 + 0.98 * settle(own((u - 0.34) / 0.66, s.rnd(i, 'blast') * 0.35, 0.65)));
 	} },
-	// two halves find each other
-	cortex: { seconds: 2.8, place: (i, u, s, o) => {
-		const side = o.z >= s.centre[2] ? 1 : -1;
-		const t = settle(own(u, far(i, s) * 0.4, 0.7));
-		o.z += side * s.radius * 1.3 * (1 - t);
+	// thoughts run along the fibres and unfold into the cortex
+	cortex: { seconds: 3.2, place: grow((i, s) => s.rank[i]! * 0.55 + s.turn[i]! * 0.25, 0.55) },
+	// a flat ladder that winds itself up
+	helix: { seconds: 3.4, place: (i, u, s, o) => {
+		const [ax, ay, az] = s.axis;
+		const along = (o.x - s.centre[0]) * ax + (o.y - s.centre[1]) * ay + (o.z - s.centre[2]) * az;
+		const t = smooth(clamp(u * 1.04));
+		rotate(o, s, (-along / (s.radius * 1.4)) * Math.PI * 3 * (1 - t));
+		const k = 1 - 0.75 * (1 - smooth(own(u, clamp(Math.abs(along) / (s.radius * 1.8)) * 0.6, 0.5)));
+		o.x = s.centre[0] + (o.x - s.centre[0]) * k;
+		o.y = s.centre[1] + (o.y - s.centre[1]) * k;
+		o.z = s.centre[2] + (o.z - s.centre[2]) * k;
+	} },
+	// it grows: boughs first, then the leaves unfold
+	tree: { seconds: 3.8, place: grow((i, s) => (s.isHub(i) ? 0.1 * s.turn[i]! : 0.35 + 0.65 * s.rank[i]!), 0.5) },
+	// it rises out of the deep and lets its arms down
+	jelly: { seconds: 3.6, place: (i, u, s, o) => {
+		const deep = clamp((s.centre[1] + s.radius - o.y) / (s.radius * 2.4));
+		const t = own(u, deep * 0.55, 0.55);
+		o.y = s.centre[1] + (o.y - s.centre[1]) * (0.12 + 0.88 * settle(t)) - s.radius * 0.9 * (1 - out3(clamp(u * 1.15)));
+		const w = 0.55 + 0.45 * smooth(t) + 0.12 * Math.sin(u * TAU * 1.5) * (1 - u);
+		o.x = s.centre[0] + (o.x - s.centre[0]) * w;
+		o.z = s.centre[2] + (o.z - s.centre[2]) * w;
 	} },
 };
 

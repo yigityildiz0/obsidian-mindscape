@@ -46,7 +46,8 @@ const MIN_TOPIC = 4;
 /** Typical distance between two neighbouring notes of one cluster. */
 const SPACING = 13;
 const RELAX_STEPS = 260;
-const MAX_CLUSTERS = 48;
+/** Far more than anyone can tell apart; the rest joins the note it hangs from. */
+const MAX_CLUSTERS = 260;
 /** A main note of the last plan stays one until another has clearly more links. */
 const INCUMBENT = 1.35;
 
@@ -234,7 +235,7 @@ export function buildClusterPlan(input: ClusterInput): ClusterPlan | null {
 		normalize(k);
 		settled.push(k);
 	}
-	const steps = kept > 0 && kept === K - 1 ? 0 : RELAX_STEPS; // everything is in its remembered place
+	const steps = kept > 0 && kept === K - 1 ? 0 : Math.min(RELAX_STEPS, Math.ceil(2.4e6 / (K * K))); // everything is in its remembered place
 	for (let step = 0; step < steps; step++) {
 		const heat = 0.06 * (1 - step / steps);
 		for (let a = 1; a < K; a++) {

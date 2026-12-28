@@ -1,6 +1,7 @@
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, NormalBlending, Points, ShaderMaterial, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import type { GraphLink } from '../types';
+import { alongPath, lengths } from '../layout/forms/routes';
 import { arcPoint, CURVE_BOW } from './linkCurves';
 
 /** What the layer needs from the renderer. */
@@ -9,6 +10,8 @@ export interface FlowHost {
 	removeObject(obj: Object3D): void;
 	nodePosition(i: number, out: Vector3): Vector3;
 	linkCurvature(): number;
+	/** Way along the threads of a form; null = the plain link. */
+	route?(from: number, to: number): Float32Array | null;
 	pixelScale(): number;
 }
 
@@ -75,8 +78,11 @@ export class FlowLayer {
 		this.rebuild();
 	}
 
+	private ways: ({ path: Float32Array; run: Float32Array } | null | undefined)[] = [];
+
 	setLinks(links: readonly GraphLink[], colorHex: string): void {
 		this.links = links.slice(0, MAX_FLOW_LINKS);
+		this.ways = [];
 		this.color.set(colorHex);
 		this.rebuild();
 	}
@@ -92,10 +98,17 @@ export class FlowLayer {
 		this.links.forEach((l, li) => {
 			const a = this.host.nodePosition(l.source, this.a);
 			const b = this.host.nodePosition(l.target, this.b);
+			let way = this.ways[li];
+			if (way === undefined) {
+				const path = this.host.route?.(l.source, l.target) ?? null;
+				this.ways[li] = way = path ? { path, run: lengths(path) } : null;
+			}
 			for (let k = 0; k < PER_LINK; k++, v++) {
 				// golden-ratio offsets: neighbouring links never pulse in step
 				const u = (this.time + k / PER_LINK + li * 0.618034) % 1;
-				const q = arcPoint(a.x, a.y, a.z, b.x, b.y, b.z, bow, u, this.p);
+				const q = this.p;
+				if (way) alongPath(way.path, way.run, u, q);
+				else arcPoint(a.x, a.y, a.z, b.x, b.y, b.z, bow, u, q);
 				pos.setXYZ(v, q.x, q.y, q.z);
 				fade.setX(v, Math.sin(Math.PI * u) * (this.light ? 0.75 : 0.9));
 			}

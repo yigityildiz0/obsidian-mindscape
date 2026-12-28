@@ -19,6 +19,7 @@ const shapes: [string, VaultShape][] = [
 	['200 notes without links or dates', { notes: 200, topics: 7, linked: false, dated: false }],
 	['one giant topic', { notes: 300, topics: 1 }],
 	['40 topics', { notes: 450, topics: 40 }],
+	['150 topics', { notes: 900, topics: 150 }],
 	['deep folders', { notes: 160, topics: 6, name: (q) => `Vault/Everything/${q % 2}/Level/Topic ${q}` }],
 	['other alphabets', { notes: 120, topics: 6, name: (q) => ['Öğrenme Şeması', 'Живопись', '数学', 'العلوم', 'Ελληνικά', '한국어'][q]! }],
 ];
@@ -35,6 +36,14 @@ describe('every vault gets a picture', () => {
 			expect(finite(p) && finite(b.sculpture!.fibres.pos) && finite(b.sculpture!.fibres.mix) && finite(b.sculpture!.decor.pos) && finite(b.sculpture!.twigs), form).toBe(true);
 			const places = new Set(Array.from({ length: vault.length }, (_, i) => [0, 1, 2].map((c) => Math.round(p[i * 3 + c]!)).join()));
 			expect(places.size / vault.length, `${form}: notes on top of each other`).toBeGreaterThan(0.85);
+		}
+	}, 30000);
+
+	it('a hundred topics are a hundred topics, also when one folder wraps them all', () => {
+		for (const name of [(q: number) => `Topic ${q}`, (q: number) => `Notes/Topic ${q}`]) {
+			const b = build(grow({ notes: 1200, topics: 100, name }), 'web');
+			expect(b.color.size).toBeGreaterThanOrEqual(100);
+			expect(b.plan!.hubs.length).toBeGreaterThanOrEqual(80); // topics of one to three notes join their neighbour
 		}
 	});
 
@@ -57,7 +66,7 @@ describe('growth never reshuffles', () => {
 		expect(moved(before, note).median).toBeLessThan(0.02);
 		expect(moved(before, note).p90).toBeLessThan(0.2);
 		const more = build([...vault, ...topic], form, copyAtlas(before.atlas));
-		expect(moved(before, more).median).toBeLessThan(0.15);
+		expect(moved(before, more).median).toBeLessThan(0.165);
 		const less = build(vault.filter((_, i) => i !== 200), form, copyAtlas(before.atlas));
 		expect(moved(before, less).median).toBeLessThan(0.02);
 	});

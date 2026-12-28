@@ -1,6 +1,7 @@
 import type { ClusterPlan } from './clusters';
-import { blossom, compass, core, curtains, nerve, timeline, wave } from './forms/classic';
+import { blossom, compass, core, nerve, timeline, wave } from './forms/classic';
 import { bridges, circuit, crystal, isles, mandala, vortex } from './forms/more';
+import { aurora, cortex, helix, jelly, orbweb, planets, supernova, tree } from './forms/grand';
 import { balance, Kit, type FormInput, type Sculpture } from './forms/kit';
 
 export { Strokes, TWIG_POINTS } from './forms/kit';
@@ -16,7 +17,7 @@ const BUILDERS = {
 	stream: timeline,
 	wave,
 	compass,
-	ribbon: curtains,
+	ribbon: aurora,
 	bloom: blossom,
 	circuit,
 	isles,
@@ -24,10 +25,17 @@ const BUILDERS = {
 	bridges,
 	mandala,
 	crystal,
+	cortex,
+	web: orbweb,
+	galaxy: planets,
+	supernova,
+	helix,
+	tree,
+	jelly,
 } as const;
 
 /** How many full-strength lines may cross one part of the picture before it is turned down. */
-const LIGHT: Partial<Record<keyof typeof BUILDERS, number>> = { nerve: 1.5, stream: 1.7, bloom: 2, bridges: 1.6, mandala: 1.5, vortex: 1, wave: 1.7, ribbon: 1.25 };
+const LIGHT: Partial<Record<keyof typeof BUILDERS, number>> = { nerve: 1.5, stream: 1.7, bloom: 2, bridges: 1.6, mandala: 1.5, vortex: 1, wave: 1.7, ribbon: 1.5, cortex: 1.6, web: 1.8, galaxy: 1.8, supernova: 1.6, helix: 1.8, tree: 1.7, jelly: 1.6 };
 
 export type FormId = 'none' | keyof typeof BUILDERS;
 export const FORMS: readonly FormId[] = ['none', ...(Object.keys(BUILDERS) as (keyof typeof BUILDERS)[])];
@@ -48,7 +56,9 @@ export function buildForm(input: FormInput & { form: FormId }, plan: ClusterPlan
 	if (input.form === 'none' || kit.order.length === 0) kit.nest(kit.R * 0.3);
 	else {
 		BUILDERS[input.form](kit);
-		balance([kit.out.fibres, kit.out.decor], kit.R, LIGHT[input.form] ?? 2.6);
+		// many colours on top of each other add up to white: with more than forty main notes the light steps back
+		const crowd = Math.min(Math.pow(40 / plan.hubs.length, 0.5), 1);
+		balance([kit.out.fibres, kit.out.decor], kit.R, (LIGHT[input.form] ?? 2.6) * crowd);
 	}
 	// every stem runs from the middle note to the main note, whatever curve it takes
 	kit.out.stems.forEach((stem, k) => {

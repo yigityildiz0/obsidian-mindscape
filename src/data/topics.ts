@@ -68,7 +68,10 @@ export function detectTopics(notes: readonly TopicNote[], known: ReadonlySet<str
 			const share = count.get(f)! / total;
 			const chain = subs.length === 1 && count.get(subs[0]!)! >= count.get(f)! * 0.8 && open.size === 1; // "Notes/…" wrapping everything
 			const wants = share > (known.has(folderKey(f)) ? KEEP_SHARE : SPLIT_SHARE) && (big.length >= 2 || chain) && open.size + big.length - 1 <= MAX_SPLIT;
-			if ((before || wants) && (pick === null || count.get(f)! > count.get(pick)! || (count.get(f) === count.get(pick) && f < pick))) pick = f;
+			// a folder around most of the vault says little itself: what is inside are the topics, a hundred small ones too
+			const filled = subs.filter((s) => count.get(s)! >= 2);
+			const wrap = share >= (known.has(folderKey(f)) ? 0.75 : 0.6) && filled.length >= 2 && filled.reduce((sum, s) => sum + count.get(s)!, 0) >= count.get(f)! * 0.5;
+			if ((before || wants || wrap) && (pick === null || count.get(f)! > count.get(pick)! || (count.get(f) === count.get(pick) && f < pick))) pick = f;
 		}
 		if (pick === null) break;
 		open.delete(pick);

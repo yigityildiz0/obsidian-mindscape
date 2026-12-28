@@ -152,8 +152,8 @@ export const SEQUENCES: Readonly<Record<string, Sequence>> = {
 	wave: { keys: [[12, { pitch: -20, zoom: 0.72, yaw: 24 }], [16, { pitch: -24, zoom: 0.56, yaw: 82 }], [12, { pitch: 4, zoom: 0.85, yaw: 128 }], [12, { pitch: 38, zoom: 1.02, yaw: 180 }], [12, { pitch: 14, zoom: 0.92, yaw: 236 }], [12, { pitch: -14, zoom: 0.7, yaw: 292 }], [14, { pitch: 0, zoom: 1, yaw: 360 }]] },
 	// an instrument: a quarter turn, stand still, read the next bearing
 	compass: { keys: [[7, { yaw: 90 }], [6, { yaw: 90, zoom: 0.84 }], [7, { yaw: 180, zoom: 1, pitch: 16 }], [6, { yaw: 180, zoom: 0.84 }], [7, { yaw: 270, zoom: 1, pitch: -8 }], [6, { yaw: 270, zoom: 0.84 }], [7, { yaw: 360, zoom: 1, pitch: 0 }], [6, { yaw: 360 }]] },
-	// weaving between the hanging sheets
-	ribbon: { keys: [[12, { yaw: 36, x: 0.24, zoom: 0.78, pitch: -6 }], [10, { yaw: 20, x: 0.05, zoom: 0.58, pitch: -10, y: -0.08 }], [13, { yaw: -26, x: -0.3, zoom: 0.62, pitch: 4, y: 0.06 }], [10, { yaw: -44, x: -0.12, zoom: 0.86, pitch: 8 }], [13, { yaw: 0, x: 0, y: 0, zoom: 1, pitch: 0 }]] },
+	// under the lights: a slow walk along the curtain, eyes up
+	ribbon: { keys: [[14, { x: -0.6, zoom: 0.62, yaw: 16, pitch: -8 }], [26, { x: 0.6, zoom: 0.58, yaw: -16, pitch: -12 }], [8, { x: 0.62, zoom: 0.6, yaw: -20, pitch: -10 }], [16, { x: 0, zoom: 1, yaw: 0, pitch: 8 }], [12, { pitch: 0, zoom: 1 }]] },
 	// straight above the flower, then a spiral down to its petals
 	petals: { keys: [[11, { pitch: 42, yaw: 40, zoom: 1.02 }], [7, { pitch: 44, yaw: 76 }], [16, { pitch: -2, yaw: 190, zoom: 0.7 }], [12, { pitch: -26, yaw: 262, zoom: 0.62 }], [16, { pitch: 0, yaw: 360, zoom: 1 }]] },
 	// inspecting a board: along the traces, chip by chip, tilted
@@ -168,14 +168,20 @@ export const SEQUENCES: Readonly<Record<string, Sequence>> = {
 	mandala: { keys: [[16, { spin: 70, zoom: 0.8 }], [13, { spin: 130, zoom: 0.5, yaw: 10, pitch: 8 }], [8, { spin: 165, zoom: 0.46 }], [15, { spin: 235, zoom: 0.82, yaw: -26, pitch: -10 }], [11, { spin: 290, zoom: 1, yaw: -20 }], [15, { spin: 360, yaw: 0, pitch: 0 }]] },
 	// light on facets: small turns, one crystal at a time
 	crystal: { keys: [[11, { yaw: 52, zoom: 0.72, roll: 4 }], [6, { yaw: 66, zoom: 0.62 }], [13, { yaw: 140, zoom: 0.84, pitch: 20, roll: 0 }], [11, { yaw: 208, zoom: 0.62, pitch: 6, roll: -4 }], [6, { yaw: 222, zoom: 0.6 }], [17, { yaw: 360, zoom: 1, pitch: 0, roll: 0 }]] },
-	// into the net and out
-	web: { keys: [[16, { yaw: 70, zoom: 0.72 }], [12, { yaw: 120, zoom: 0.4, pitch: 6 }], [18, { yaw: 220, zoom: 0.52, pitch: -10 }], [20, { yaw: 360, zoom: 1, pitch: 0 }]] },
-	// from above the disc down into its plane
-	galaxy: { keys: [[18, { yaw: 60, pitch: 14 }], [18, { yaw: 140, pitch: -34, zoom: 0.62 }], [12, { yaw: 190, pitch: -42, zoom: 0.52 }], [18, { yaw: 270, pitch: -10, zoom: 0.8 }], [18, { yaw: 360, pitch: 0, zoom: 1 }]] },
-	// close to the core, then the blast
-	supernova: { keys: [[14, { yaw: 60, zoom: 0.46 }], [8, { yaw: 84, zoom: 0.42, roll: 5 }], [6, { yaw: 118, zoom: 1.12, roll: 0 }], [18, { yaw: 230, zoom: 1.02, pitch: -14 }], [18, { yaw: 360, zoom: 1, pitch: 0 }]] },
-	// both halves, held in profile and from the front
-	cortex: { keys: [[12, { yaw: 90, zoom: 0.82 }], [6, { yaw: 90 }], [13, { yaw: 180, zoom: 1, pitch: 14 }], [6, { yaw: 180 }], [12, { yaw: 270, zoom: 0.76, pitch: -8 }], [6, { yaw: 270 }], [13, { yaw: 360, zoom: 1, pitch: 0 }]] },
+	// the camera hangs on a thread: close along the dew, a slow swing, back to the whole web
+	web: { keys: [[12, { yaw: 26, zoom: 0.62, x: -0.35, pitch: 6 }], [16, { yaw: 38, zoom: 0.5, x: 0.3, y: 0.3 }], [9, { yaw: 12, zoom: 0.55, x: 0.4, y: -0.2, roll: 6 }], [15, { yaw: -34, zoom: 0.8, x: 0, y: 0, pitch: -10, roll: 0 }], [14, { yaw: 0, zoom: 1, pitch: 0, spin: 0 }]] },
+	// low over the orbits, past a few planets, then from high above
+	galaxy: { keys: [[16, { yaw: 60, pitch: -20, zoom: 0.62 }], [15, { yaw: 120, pitch: -24, zoom: 0.46, x: 0.3 }], [9, { yaw: 150, pitch: -22, zoom: 0.44, x: 0.2 }], [18, { yaw: 230, pitch: 22, zoom: 1.05, x: 0 }], [12, { yaw: 290, pitch: 26, zoom: 0.95 }], [14, { yaw: 360, pitch: 0, zoom: 1 }]] },
+	// back with the blast, then through the debris towards the core
+	supernova: { keys: [[8, { yaw: 30, zoom: 1.18 }], [14, { yaw: 95, zoom: 0.6, pitch: 10, roll: 6 }], [8, { yaw: 120, zoom: 0.42, roll: 6 }], [14, { yaw: 200, zoom: 0.95, pitch: -14, roll: 0 }], [12, { yaw: 280, zoom: 0.66, pitch: -6, roll: -5 }], [15, { yaw: 360, zoom: 1, pitch: 0, roll: 0 }]] },
+	// around the brain, a look into the gap between the halves, over the folds and out again
+	cortex: { keys: [[16, { yaw: 55 }], [13, { yaw: 88, zoom: 0.62, pitch: 6 }], [8, { yaw: 96, zoom: 0.55, pitch: 10 }], [17, { yaw: 170, zoom: 0.9, pitch: 24 }], [13, { yaw: 230, zoom: 0.62, pitch: -4, roll: 4 }], [9, { yaw: 256, zoom: 0.6, roll: 4 }], [18, { yaw: 360, zoom: 1, pitch: 0, roll: 0 }]] },
+	// along the axis while the ladder turns, a close look at a few rungs
+	helix: { keys: [[14, { spin: 90, x: -0.5, zoom: 0.62 }], [22, { spin: 220, x: 0.5, zoom: 0.5, yaw: 12 }], [9, { spin: 270, x: 0.45, zoom: 0.48, yaw: 18 }], [16, { spin: 360, x: 0, zoom: 0.95, yaw: 0, pitch: 12 }], [16, { spin: 360, yaw: 0, pitch: 0, zoom: 1 }]] },
+	// up the trunk, around the crown, then stand back under the open sky
+	tree: { keys: [[13, { yaw: 40, y: -0.55, zoom: 0.55, pitch: -10 }], [16, { yaw: 110, y: 0.25, zoom: 0.5, pitch: -14 }], [17, { yaw: 200, y: 0.4, zoom: 0.62, pitch: 14 }], [14, { yaw: 280, y: 0, zoom: 1.02, pitch: 18 }], [16, { yaw: 360, zoom: 1, pitch: 0 }]] },
+	// drifting with it: from below into the bell, down along the arms
+	jelly: { keys: [[16, { yaw: 50, pitch: -26, zoom: 0.72, y: 0.1 }], [14, { yaw: 95, pitch: -32, zoom: 0.55, y: 0.35 }], [18, { yaw: 170, pitch: -6, zoom: 0.55, y: -0.5 }], [16, { yaw: 250, pitch: 14, zoom: 0.9, y: 0 }], [16, { yaw: 360, pitch: 0, zoom: 1 }]] },
 };
 
 /** Where the camera starts when a look opens (degrees); it flies from there to the framing. */
@@ -198,6 +204,9 @@ export const ENTRANCES: Readonly<Record<string, Partial<Pose>>> = {
 	galaxy: { zoom: 1.8, pitch: 34, yaw: -100 },
 	supernova: { zoom: 0.35, yaw: -50, roll: 8 },
 	cortex: { zoom: 0.45, yaw: -90 },
+	helix: { zoom: 0.35, spin: -140, x: -0.5 },
+	tree: { zoom: 0.5, y: -0.7, yaw: -60, pitch: -16 },
+	jelly: { zoom: 0.55, y: -0.6, pitch: -34, yaw: -50 },
 };
 
 export function entranceOf(look: string): Pose {
@@ -206,6 +215,13 @@ export function entranceOf(look: string): Pose {
 	for (const c of CHANNELS) if (e[c] !== undefined) p[c] = c === 'spin' || c === 'yaw' || c === 'pitch' || c === 'roll' ? e[c] * DEG : e[c];
 	return p;
 }
+
+/** Natural tempo of a look: machines turn briskly, water and curtains take their time. */
+const PACE: Readonly<Record<string, number>> = {
+	minimal: 1, reactor: 1.2, nerve: 1, stream: 0.95, wave: 0.8, compass: 0.85, ribbon: 0.75, petals: 0.85, circuit: 1.15, isles: 0.85, vortex: 1.25,
+	bridges: 0.95, mandala: 0.9, crystal: 1, web: 0.85, galaxy: 0.9, supernova: 1.2, cortex: 0.85, helix: 1.1, tree: 0.75, jelly: 0.7,
+};
+export const paceOf = (look: string): number => PACE[look] ?? 1;
 
 /** Movements that suit every look. */
 export const MOVES: Readonly<Record<'spin' | 'pendulum' | 'breathe' | 'spiral' | 'figure8' | 'drone' | 'dolly' | 'crane', Sequence>> = {

@@ -23,12 +23,14 @@ describe('4 global theme modes', () => {
 	});
 
 	it('merges themeMode, themeTint, cruiseMode, cruiseSpeed safely', () => {
-		const s = mergeSettings({ themeMode: 'tinted-light', themeTint: '#aabbcc', cruiseMode: 'diagonal', cruiseSpeed: 3.5 });
+		const s = mergeSettings({ themeMode: 'tinted-light', themeTint: '#aabbcc', cruiseMode: 'diagonal', cruiseSpeed: 3.5, speeds: { nerve: 2, wave: 99 } });
 		expect(s.themeMode).toBe('tinted-light');
 		expect(s.themeTint).toBe('#aabbcc');
 		expect(s.cruiseMode).toBe('diagonal');
 		expect(s.cruiseSpeed).toBe(3.5);
-		const bad = mergeSettings({ themeMode: 'neon', themeTint: 'not-a-hex', cruiseMode: 'somersault', cruiseSpeed: 99 });
+		expect(s.speeds).toEqual({ nerve: 2 });
+		expect(mergeSettings({ cruiseSpeed: 2.6 }).cruiseSpeed).toBe(1); // one speed for all looks is over
+		const bad = mergeSettings({ themeMode: 'neon', themeTint: 'not-a-hex', cruiseMode: 'somersault', cruiseSpeed: 99, speeds: {} });
 		expect(bad.themeMode).toBe(DEFAULT_SETTINGS.themeMode);
 		expect(bad.themeTint).toBe(DEFAULT_SETTINGS.themeTint);
 		expect(bad.cruiseMode).toBe(DEFAULT_SETTINGS.cruiseMode);

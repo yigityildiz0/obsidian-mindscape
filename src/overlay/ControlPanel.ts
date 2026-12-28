@@ -2,7 +2,7 @@ import { Menu, Platform, setIcon } from 'obsidian';
 import type { CruiseMode, CruisePivot, GalaxySettings, LabelMode, ThemeMode } from '../settings';
 import { BRIGHTNESS, CRUISE_FPS, CRUISE_MODES, CRUISE_PIVOTS, DEFAULT_SETTINGS, LABEL_MODES, LABEL_SCALE, NODE_STYLES, RESUME_DELAY, THEME_MODES, THEME_TINT_SWATCHES, formatBytes, lookStateOf, sameLook } from '../settings';
 import type { StylePreset } from '../render/stylePresets';
-import { FEATURED_PRESETS, STYLE_PRESETS } from '../render/stylePresets';
+import { STYLE_PRESETS } from '../render/stylePresets';
 import type { ColorTheme } from '../render/colorThemes';
 import { COLOR_THEMES } from '../render/colorThemes';
 import { getLang, t, LANGS } from '../i18n';
@@ -27,6 +27,8 @@ export interface ControlPanelCallbacks {
 	onSpace: () => void;
 	onCruise: (on: boolean) => void;
 	onCruiseSpeed: () => void;
+	/** true / false = switched; null = only the volume changed. */
+	onSound: (on: boolean | null) => void;
 	onCruiseMode: (mode: CruiseMode) => void;
 	onCruisePivot: (pivot: CruisePivot) => void;
 	onCruisePivotNode: (note: string) => void;
@@ -517,6 +519,15 @@ export class ControlPanel {
 		};
 		refresh();
 		this.refreshers.push(refresh);
+		const volume = host.createDiv();
+		this.toggle(host, t('quick.sound'), () => s.sound, (on) => {
+			s.sound = on;
+			volume.toggleClass('is-hidden', !on);
+			cb.onSound(on);
+		});
+		host.appendChild(volume);
+		volume.toggleClass('is-hidden', !s.sound);
+		this.sliders.push(new Slider(volume, { label: t('quick.volume'), min: 0.1, max: 1, step: 0.05, defaultValue: d.soundVolume, get: () => s.soundVolume, set: (v) => (s.soundVolume = v), fmt: pct, onInput: () => cb.onSound(null) }));
 		this.toggle(host, t('backdrop.label'), () => s.backdrop, (on) => {
 			s.backdrop = on;
 			cb.onBackdrop(on);
@@ -714,15 +725,7 @@ export class ControlPanel {
 		if (!host) return;
 		host.empty();
 		const grid = host.createDiv({ cls: 'gx-cards' });
-		// a few looks up front (the active one always among them), the rest one click away
-		const featured = [...FEATURED_PRESETS];
-		if (STYLE_PRESETS.some((p) => p.id === this.settings.activePreset) && !featured.includes(this.settings.activePreset)) featured[featured.length - 1] = this.settings.activePreset;
-		for (const id of featured) {
-			const p = STYLE_PRESETS.find((x) => x.id === id);
-			if (p) this.makePresetCard(grid, p, false, 0);
-		}
-		const more = this.group(host, 'presets', 'preset.more', { nested: true }).createDiv({ cls: 'gx-cards' });
-		for (const p of STYLE_PRESETS) if (!featured.includes(p.id)) this.makePresetCard(more, p, false, 0);
+		for (const p of STYLE_PRESETS) this.makePresetCard(grid, p, false, 0);
 		const custom = this.settings.customPresets;
 		if (custom.length > 0) {
 			host.createDiv({ cls: 'gx-preset-label', text: t('preset.mine') });

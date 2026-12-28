@@ -2,18 +2,25 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [1.7.0] - 2026-12-27
+## [1.7.0] - 2026-12-28
 
 ### Added
-- **Six new looks**: **Circuit** (topics as chips on a board), **Islands**, **Vortex**, **Bridges** (your notes on a time line, links as arches), **Mandala** and **Crystal**. Eighteen in all.
+- **Nine new looks**: **Circuit** (topics as chips on a board), **Islands**, **Vortex**, **Bridges** (your notes on a time line, links as arches), **Mandala**, **Crystal**, **Helix** (DNA), **Tree of life** and **Jellyfish**. Twenty-one in all, side by side in the panel; *More looks* is gone.
+- **Cortex, Web, Supernova and Curtains are rebuilt from the ground up**, and *Galaxy* became **Planets**. Curtains is now called **Northern lights**.
 - **Every look has its own opening**: notes grow along the threads of *Nerve*, rain down and become *Wave*, *Blossom* opens from a bud. The camera flies in with them. **Replay opening** is a button next to the motion menu and a command.
 - **Real previews**: hovering over a look now shows the look itself, with its places, threads and camera, not only its light. Moving away brings everything back exactly.
 - **Cinematic motion**: a camera sequence made for each look, now the default for new installs. More movements to choose from: turn in place, spiral, drone flight, crane, dolly shot, figure eight, pendulum, breathing.
+- **Opening sound** (off by default): a soft sound made for each look, synthesised on your device, with its own volume. No files, no download.
+- **A tempo for each look**: every look moves at the speed that suits it, and a speed you set is remembered for that look only.
 - **Quick settings** at the top of the panel: brightness, color separation, motion, replay, background. Commands for motion, next look, brighter and darker, so you can give them hotkeys.
 - **Color separation** and a **color-blind** option that pull similar topic colors apart.
 - **Signals made for each look** (with Agent Pulse 1.4): they travel along the threads of the look instead of straight through the picture.
 
 ### Changed
+- Links of a hovered or selected note, and the lights on them, follow the threads of the look instead of crossing the picture in straight lines.
+- Up to 260 main notes (was 48), so a vault with hundreds of topics still gets its own picture. An empty vault shows a small waiting system instead of a black view. A folder that wraps most of the vault is opened up, so its subfolders become the topics; new topics keep getting their own colour until 180 are in use, and crowded pictures turn their light down instead of burning out.
+- The places of a composition are worked out from the vault each time instead of being stored: a smaller settings file and no layout to wait for when the view opens. A chosen look is saved at once.
+- The old single cruise speed no longer applies; every look starts at 1×.
 - **Made to grow**: topics are found in any vault from folders, tags or links, without a list of names. They keep their color and place; a new topic takes a free place and a new color, and a renamed folder keeps both. Compositions work from the first note on.
 - *Nerve*, *Timeline*, *Supernova* and *Curtains* are less bright. While an agent works, notes, links and threads step back so that the signal leads the eye.
 - No hover boxes in the panel.

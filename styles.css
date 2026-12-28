@@ -2420,8 +2420,22 @@ input.gx-tint-picker::-webkit-color-swatch {
 /* Quick controls */
 .galaxy-panel, .ms-nav { --no-tooltip: true; }
 .gx-quick-box { display: grid; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--gx-panel-border, rgba(127, 155, 255, 0.18)); border-radius: 10px; background: var(--gx-panel-card, rgba(127, 155, 255, 0.05)); }
-.gx-move-row { display: grid; grid-template-columns: 34px 1fr; gap: 8px; align-items: center; }
+.gx-move-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px; gap: 8px; align-items: center; }
 .gx-move-row .gx-orbit-mode-row { margin: 0; }
 .gx-move-row .gx-orbit-mode-sel { width: 100%; max-width: none; }
 .gx-move-row .gx-move-play { width: 34px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; }
 .gx-move-play.is-on { color: var(--gx-accent, #7f9bff); }
+
+/* Nothing here yet: a small system waiting for its first note */
+.gx-empty-art { position: relative; width: 168px; height: 168px; margin-bottom: 21px; border-radius: 50%; background: radial-gradient(circle, rgba(190, 214, 255, 0.95) 0 3px, rgba(140, 176, 255, 0.28) 5px, transparent 34px); }
+.gx-empty-art > div { position: absolute; border-radius: 50%; border: 1px solid rgba(150, 180, 255, 0.28); animation: gx-turn 18s linear infinite; }
+.gx-empty-art > div:nth-child(1) { inset: 58px; animation-duration: 9s; }
+.gx-empty-art > div:nth-child(2) { inset: 32px; animation-duration: 16s; animation-direction: reverse; }
+.gx-empty-art > div:nth-child(3) { inset: 0; }
+.gx-empty-art > div::after { content: ''; position: absolute; top: -3px; left: 50%; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #9db8ff; box-shadow: 0 0 10px #9db8ff; }
+.gx-empty-art > div:nth-child(2)::after { background: #ffc37a; box-shadow: 0 0 10px #ffc37a; }
+.gx-empty-art > div:nth-child(3)::after { background: #7fe3c0; box-shadow: 0 0 10px #7fe3c0; }
+.gx-daylight .gx-empty-art { background: radial-gradient(circle, #41598f 0 3px, rgba(65, 89, 143, 0.2) 5px, transparent 34px); }
+.gx-daylight .gx-empty-art > div { border-color: rgba(65, 89, 143, 0.35); }
+.gx-reduced .gx-empty-art > div { animation: none; }
+@keyframes gx-turn { to { transform: rotate(360deg); } }
