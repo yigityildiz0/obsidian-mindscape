@@ -43,7 +43,7 @@ flowchart LR
   <sub>Select a note and its neighborhood lights up. All note names in the pictures are invented.</sub>
 </p>
 
-> **New in 1.7.0:** an own **opening animation, camera sequence and signal effect for every look**, nine new looks (**Circuit, Islands, Vortex, Bridges, Mandala, Crystal, Helix, Tree of life, Jellyfish**), five rebuilt ones, an optional opening sound, real previews on hover, quick settings at the top of the panel, and topics that find their place on their own while your vault grows. [All changes](CHANGELOG.md)
+> **New in 1.7.1:** an own **opening animation, camera sequence and signal effect for every look**, nine new looks (**Circuit, Islands, Vortex, Bridges, Mandala, Crystal, Helix, Tree of life, Jellyfish**), five rebuilt ones, an optional opening sound, real previews on hover, quick settings at the top of the panel, and topics that find their place on their own while your vault grows. [All changes](CHANGELOG.md)
 
 ## What it does
 

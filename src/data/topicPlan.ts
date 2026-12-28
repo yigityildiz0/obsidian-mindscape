@@ -48,7 +48,7 @@ export function planTopics(input: TopicPlanInput): TopicPlan {
 	own.forEach((c, i) => c && !input.unsorted?.(i) && settled.add(found.key[i]!));
 	const freed = new Set<number>();
 	own.forEach((c, i) => {
-		if (!c || !found.key[i] || !input.unsorted?.(i) || settled.has(found.key[i]!)) return;
+		if (!c || !found.key[i] || !input.unsorted?.(i) || settled.has(found.key[i])) return;
 		freed.add(i);
 		own[i] = null;
 	});
