@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { host } from './stubs/obsidian';
-import { DICTS, LANGS, resolveLang, type Lang } from '../src/i18n';
+import { DICTS, LANGS, presetNameKey, resolveLang, type Lang } from '../src/i18n';
+import { STYLE_PRESETS } from '../src/render/stylePresets';
 import { EN } from '../src/i18n/en';
 
 const enKeys = Object.keys(EN).sort();
@@ -102,5 +103,11 @@ describe('i18n dictionaries', () => {
 		}
 		host.locale = 'en';
 		expect(resolveLang('ru')).toBe('ru');
+	});
+});
+
+describe('look names', () => {
+	it('every built-in look has a name in every language', () => {
+		for (const p of STYLE_PRESETS) for (const l of LANGS) expect(DICTS[l.code][presetNameKey(p.id)], `${p.id} ${l.code}`).toBeTruthy();
 	});
 });

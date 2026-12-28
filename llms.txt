@@ -1,0 +1,132 @@
+# Mindscape
+
+> Obsidian plugin (id `mindscape`, MIT) that draws a vault as an interactive 3D graph with 21 looks, a camera sequence per look, and live signals of AI agents when the Agent Pulse plugin is installed. Needs Obsidian 1.8.7 or newer, desktop and mobile.
+
+Fork of [Galaxy View](https://github.com/Longwind1984/galaxy-view). No account, no network requests, no telemetry. It reads note paths, links and tags from Obsidian's index and never writes to notes.
+
+## Docs
+
+- [README](https://github.com/yigityildiz0/obsidian-mindscape/blob/main/README.md): features, looks with pictures, controls, settings, troubleshooting (English and Turkish)
+- [CHANGELOG](https://github.com/yigityildiz0/obsidian-mindscape/blob/main/CHANGELOG.md): what changed in each version
+- [UPDATE](https://github.com/yigityildiz0/obsidian-mindscape/blob/main/UPDATE.md): safe update steps for an assistant
+- [Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse): the companion plugin that reports agent activity
+
+## Install
+
+1. Download `main.js`, `manifest.json` and `styles.css` from https://github.com/yigityildiz0/obsidian-mindscape/releases/latest
+2. Put them in `<vault>/.obsidian/plugins/mindscape/` (exact folder name).
+3. Add `"mindscape"` to the array in `<vault>/.obsidian/community-plugins.json`, keep the other entries.
+4. The user reloads Obsidian and clicks the brain icon in the left ribbon.
+
+It is not in the community plugin directory. BRAT works with `yigityildiz0/obsidian-mindscape`.
+
+## Looks
+
+Setting `activePreset` holds the id.
+
+- `minimal` Minimal: Main notes around the center, their side notes around them, no glow. Good for: everyday use, small vaults, reading note names. Camera: Quiet walk: a calm round with a few slow approaches. Signal: Comet.
+- `reactor` Core: Broken rings around a bright core, one arc per topic. Good for: comparing topic sizes at a glance. Camera: Through the rings: the rings turn, the camera dips to their edge and slides through. Signal: Charge.
+- `nerve` Nerve: Light runs from the center note and frays into threads. Good for: seeing which notes hang on which main note. Camera: Along a nerve: in close, a held look, out on another side. Signal: Relay.
+- `stream` Timeline: Topics split off one body of light and split again, oldest on one side, newest on the other. Good for: seeing when topics started. Camera: From old to new: travels along the body, then stands back. Signal: Current.
+- `wave` Wave: A sheet of dots under a slow swell. Good for: a calm background, large vaults. Camera: Over the water: low above it, then high, then round. Signal: Drop.
+- `compass` Compass: A cloud of points inside a dial that shows the share of each topic. Good for: the balance between topics. Camera: Four bearings: a quarter turn, a pause, the next bearing. Signal: Bearing.
+- `ribbon` Northern lights: One long curtain of light, topics follow each other along it. Good for: a quiet, wide picture. Camera: Under the lights: a slow walk along the curtain, looking up. Signal: Hem of light.
+- `petals` Blossom: Petals opening around the center note, one per topic. Good for: a handful of clear topics. Camera: Down to the petals: from straight above in a spiral. Signal: Pollen.
+- `circuit` Circuit: Topics as chips on a board, joined by conducting paths. Good for: finding a topic quickly, technical vaults. Camera: Board inspection: chip by chip, tilted. Signal: Data packets.
+- `isles` Islands: Every topic an island in a dark sea. Good for: topics with few links between them. Camera: Around the archipelago: coast, lagoon, high above. Signal: Beacon.
+- `vortex` Vortex: Notes on spiral arms, drawn towards the center. Good for: large vaults, an energetic picture. Camera: Into the throat: over the rim, down, and out again. Signal: Pull.
+- `bridges` Bridges: Notes on one line in order of time, links as arches above it. Good for: links between old and new notes. Camera: Under the arches: a slow dolly along the shore. Signal: Bridge.
+- `mandala` Mandala: Notes on a rim, links woven through the middle. Good for: links that cross topics. Camera: Sinking wheel: the picture turns while the view sinks into its middle. Signal: Weave.
+- `crystal` Crystal: Every topic a crystal growing out of the core. Good for: compact topics, screenshots. Camera: Light on facets: small turns, one crystal at a time. Signal: Refraction.
+- `web` Web: A spider's web with your notes as dew. Good for: many side notes per topic. Camera: On a thread: close along the dew, a slow swing, back out. Signal: Weave.
+- `galaxy` Planets: Every topic a planet on its orbit, some with rings. Good for: clearly separate topics. Camera: Past the planets: low over the orbits, then from high above. Signal: Pull.
+- `supernova` Supernova: The moment after the burst, every topic a jet. Good for: a dramatic first look. Camera: With the blast: thrown back, then through the debris to the core. Signal: Charge.
+- `cortex` Cortex: A folded brain, topics are regions of its surface. Good for: the vault as a "second brain". Camera: Around the brain: into the gap between the halves, over the folds. Signal: Relay.
+- `helix` Helix: DNA: topics along the axis, notes are the pairs. Good for: topics in a row, wide panes. Camera: Along the ladder: follows the axis while it turns. Signal: Data packets.
+- `tree` Tree of life: One fibre per topic, from the root through the trunk into its bough. Good for: showing how everything grows from one note. Camera: Up the trunk: around the crown, then back. Signal: Current.
+- `jelly` Jellyfish: Topics are its glowing arms. Good for: a calm picture with long topics. Camera: Drifting: from below into the bell, down along the arms. Signal: Hem of light.
+
+## Settings
+
+Stored in `<vault>/.obsidian/plugins/mindscape/data.json`. Change them in the panel or in Settings, Mindscape; edit the file only while Obsidian is closed. Defaults:
+
+- `bloom` = `{ strength: 0, radius: 0.3, threshold: 0.3 }`
+- `physics` = `{ repel: 120, linkDistance: 30, linkStrength: 0.8, centerPull: 0.01, flatten: 0, coreGravity: 0, spiral: 0, cortex: 0, cluster: 0.8 }`
+- `look` = `{ nodeSize: 1.25, linkOpacity: 0.2, linkCurve: 0.18, twinkle: 0, sizeBy: 'degree', nodeStyle: 'core', linkFocus: 0.75, depth: 0.55, form: 'none', fibres: 0.9, motion: 1 }`
+- `space` = `{ nebula: 0, fieldStars: 0, clusterClouds: 0 }`
+- `cruise` = `true`: camera moves by itself when idle
+- `cruiseSpeed` = `1`: 0.1 to 4, of the look that is open
+- `speeds` = `{}`: speed chosen per look
+- `sound` = `false`: soft sound while a look opens
+- `soundVolume` = `0.5`: 0 to 1
+- `cruiseMode` = `'cinema'`: cinema, spin, pendulum, breathe, spiral, figure8, drone, dolly, crane, horizontal, horizontal-rev, vertical, diagonal or auto (several axes)
+- `cruisePivot` = `'center'`: what the camera turns around
+- `cruisePivotNode` = `''`
+- `resumeDelayS` = `6`: quiet seconds before the camera moves again
+- `cruiseFps` = `60`
+- `pinHalo` = `true`
+- `themeMode` = `'soft-dark'`: soft-dark, oled, light or tinted-light
+- `themeTint` = `'#5b84c4'`
+- `controlScheme` = `'graph'`: graph or orbit
+- `focusOrbit` = `false`
+- `surface` = `'space'`
+- `showUnresolved` = `false`: links to notes that do not exist
+- `showOrphans` = `true`: notes without links
+- `showTags` = `false`: read tags
+- `tagLens` = `null`
+- `colorByTag` = `false`
+- `showTagHubs` = `false`
+- `tagHubLimit` = `20`
+- `hiddenFolders` = `[]`: top folders switched off in the panel
+- `filterQuery` = `''`: text filter
+- `showGhostEdges` = `false`
+- `backdrop` = `true`: everything behind the notes
+- `lookOverrides` = `{}`: changes made per look
+- `showStarfield` = `false`
+- `labelMode` = `'main'`: note names
+- `colorTheme` = `'imported'`
+- `qualityOverride` = `'auto'`: auto or a fixed rendering tier
+- `preset` = `'deep-space'`
+- `activePreset` = `'minimal'`: id of the open look
+- `customPresets` = `[]`: looks saved by the user
+- `language` = `'auto'`: auto or one of 12 codes
+- `panelWidth` = `300`
+- `selectionDepth` = `1`: 1 or 2 link steps around the selected note
+- `tour` = `{ speed: 1 }`
+- `colorGroups` = `[]`
+- `motion` = `'auto'`: auto, reduced or full
+- `linkFlow` = `true`: lights along the links of the selected note
+- `openIn` = `'tab'`: where a note opens
+- `followActive` = `false`: camera follows the note opened elsewhere
+- `labelScale` = `1`: size of note names
+- `positionCache` = `{}`: saved coordinates; empty for composed looks
+- `brightness` = `1`: overall light; agent signals keep theirs
+- `colorSpread` = `0`: 0 to 1, pulls similar topic colors apart
+- `colorBlind` = `false`: colors that also differ in lightness
+- `atlas` = `{}`: remembered color and place of every topic
+
+## Commands
+
+Open Mindscape, Search notes and fly there, Show the active note in Mindscape, Start / stop tour, Replay opening, Motion on or off, Next look, Brighter, Darker. Hotkeys are set in Obsidian.
+
+## Source layout
+
+- `src/main.ts`: plugin entry, commands
+- `src/view/GraphController.ts`: ties data, layout, rendering and panel together
+- `src/data/`: vault to graph, topic detection
+- `src/layout/`: force layout, places of topics (`atlas.ts`), composed looks (`forms/`)
+- `src/render/`: Three.js rendering, looks (`stylePresets.ts`), signals (`PulseLayer.ts`)
+- `src/interactions/`: controls, camera sequences (`motion.ts`)
+- `src/overlay/`: panel and cards
+- `src/audio/`: opening sound
+- `src/i18n/`: 12 languages
+- `tests/`: Vitest
+
+Build: `npm ci`, `npm run lint`, `npm test`, `npm run build` (output in `dist/`).
+
+## Limits
+
+- Phones show the 1,500 most-linked notes.
+- WebGL is required; without hardware acceleration the view does not start.
+- Agent signals need Agent Pulse, which is desktop only.
+- Light themes switch glow and space layers off.

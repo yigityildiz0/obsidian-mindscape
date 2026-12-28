@@ -51,6 +51,8 @@ export class OverlayManager {
 	/** Per-frame label boxes, reused (length reset each frame) so update() allocates nothing. */
 	private boxPool: LabelBox[] = [];
 	private boxCount = 0;
+	/** Notes that already carry a name this frame: a main note next to the selected one is named once. */
+	private named = new Set<number>();
 	/** Last opacity written per label element: skip unchanged writes, and know who was visible. */
 	private opacityOf = new WeakMap<HTMLElement, string>();
 	private fadedAt = new WeakMap<HTMLElement, number>();
@@ -418,6 +420,7 @@ export class OverlayManager {
 		const far = this.graphRadius * 2.6;
 		const near = this.graphRadius * 1.2;
 		this.boxCount = 0;
+		this.named.clear();
 		if (this.hoverIndex >= 0) {
 			const p = this.renderer.projectNode(this.hoverIndex, w, h);
 			if (!p.behind) {
@@ -432,11 +435,12 @@ export class OverlayManager {
 				this.setOpacity(el, '0');
 				continue;
 			}
+			this.named.add(index);
 			this.setOpacity(el, '0.88');
 			el.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y - 6 - this.renderer.screenRadius(index, this.renderer.cameraDistanceTo(index))).toFixed(1)}px, 0)`;
 		}
 		for (const { index, el, px, callout } of this.hubEls) {
-			if (this.focusFilter && !this.focusFilter(index)) {
+			if (this.named.has(index) || (this.focusFilter && !this.focusFilter(index))) {
 				this.setOpacity(el, '0');
 				continue;
 			}

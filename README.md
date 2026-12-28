@@ -12,7 +12,7 @@
 
 > Based on [Galaxy View](https://github.com/Longwind1984/galaxy-view) by Rick (Longwind1984), MIT. Mindscape is a fork with new controls, presets and agent integration. See [what changed](#what-changed-from-galaxy-view).
 
-Your notes become glowing nodes, your links become filaments, and the camera behaves the way you know from the core Graph view: drag to pan, scroll to zoom toward the cursor. Pick a layout (a brain with folders as lobes, a spiral galaxy, a clean light page). With the optional [Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse) plugin you can also watch AI agents read and write notes as light travelling along your links.
+Your notes become glowing nodes, your links become filaments, and the camera behaves the way you know from the core Graph view: drag to pan, scroll to zoom toward the cursor. Pick one of twenty-one looks: a nerve cell, a timeline, a compass, a tree, a folded brain or a calm, clean graph. With the optional [Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse) plugin you can also watch AI agents read and write notes as light travelling along your links.
 
 ```mermaid
 flowchart LR
@@ -30,20 +30,26 @@ flowchart LR
 ![Obsidian 1.8.7+](https://img.shields.io/badge/Obsidian-1.8.7%2B-7c3aed?logo=obsidian&logoColor=white)
 
 <p align="center">
-  <img src="docs/assets/hero.png" alt="Mindscape in Obsidian: a 3D graph of a vault with live agent pulses, the caption strip and the Pulse monitor" width="100%" />
+  <img src="docs/assets/demo.gif" alt="Moving picture: six looks open one after another, the camera travels through each of them and colored signals run along the links" width="100%" /><br/>
+  <sub>Six of the twenty-one looks with their own opening, camera and signal. <a href="docs/assets/demo.mp4">Full-quality video (MP4)</a></sub>
+</p>
+
+**Start in three steps**
+
+1. Install the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin in Obsidian and run its command **Add a beta plugin for testing** with `yigityildiz0/obsidian-mindscape`. [Other ways](#install)
+2. Switch **Mindscape** on in **Settings, Community plugins**.
+3. Click the brain icon in the left ribbon, then a look in the panel.
+
+<p align="center">
+  <img src="docs/assets/hero.png" alt="Mindscape in Obsidian: the panel with quick settings and looks on the left, the graph with live agent pulses, the Pulse monitor on the right" width="100%" />
 </p>
 
 <p align="center">
-  <img src="docs/assets/demo.gif" alt="Short demo: agent pulses travelling along links in the Mindscape view" width="76%" /><br/>
-  <sub><a href="docs/assets/demo.mp4">Full-quality video (MP4)</a></sub>
-</p>
-
-<p align="center">
-  <img src="docs/assets/view.png" alt="Mindscape with a selected note: labels point at the looks, the folder filter, the light running along the links, the note card and the navigation buttons" width="100%" /><br/>
+  <img src="docs/assets/view.png" alt="Mindscape with a selected note: its links are lit, light runs along them, a card next to the note shows its details and a button to open it" width="100%" /><br/>
   <sub>Select a note and its neighborhood lights up. All note names in the pictures are invented.</sub>
 </p>
 
-> **New in 1.7.1:** an own **opening animation, camera sequence and signal effect for every look**, nine new looks (**Circuit, Islands, Vortex, Bridges, Mandala, Crystal, Helix, Tree of life, Jellyfish**), five rebuilt ones, an optional opening sound, real previews on hover, quick settings at the top of the panel, and topics that find their place on their own while your vault grows. [All changes](CHANGELOG.md)
+> **New in 1.7:** an own **opening animation, camera sequence and signal effect for every look**, nine new looks (**Circuit, Islands, Vortex, Bridges, Mandala, Crystal, Helix, Tree of life, Jellyfish**), five rebuilt ones, an optional opening sound, real previews on hover, quick settings at the top of the panel, and topics that find their place on their own while your vault grows. [All changes](CHANGELOG.md)
 
 ## What it does
 
@@ -61,13 +67,6 @@ flowchart LR
 <p align="center">
   <img src="docs/assets/presets.png" alt="All twenty-one looks side by side, each labelled, from Minimal and Core to Helix, Tree of life and Jellyfish" width="100%" />
 </p>
-
-<table>
-  <tr>
-    <td align="center"><img src="docs/assets/cortex.png" alt="Cortex preset: two brain hemispheres, folders as lobes" width="100%" /><br/><sub>Cortex: folders become lobes</sub></td>
-    <td align="center"><img src="docs/assets/minimal.png" alt="Minimal preset: no bloom, no stars" width="100%" /><br/><sub>Minimal: calm, no bloom</sub></td>
-  </tr>
-</table>
 
 ## Install
 
@@ -203,39 +202,57 @@ Turn on motion with the play button at the top of the panel. When you stop movin
 
 Adjust the speed from `0.1×` to `4.0×`; it is remembered per look. **Opening sound** adds a soft sound to the opening of each look (off by default). The **orbit center** is the graph center, the selected note or a specific note. Reduced motion pauses all of it.
 
-### Presets
+### Looks
 
-Hover over a look to see it, click to open it; every look has its own opening, camera sequence and signal effect.
+Hover over a look to see it, click to open it. Every look has its own opening, camera sequence, tempo and signal. *Signal* is the [Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse#effects) effect it gets when that plugin is installed.
 
-| Look | Picture |
-|---|---|
-| **Minimal** | The default: main notes around the center, their side notes around them, no glow |
-| **Core** | Broken rings turning around a bright core, one arc per topic |
-| **Nerve** | Light runs from the center note and frays into threads |
-| **Timeline** | Topics split off one horizontal body of light and split again |
-| **Wave** | A sheet of dots under a slow swell |
-| **Compass** | A cloud of points inside a dial that shows the share of each topic |
-| **Circuit** (new) | Topics as chips on a board, joined by conducting paths |
-| **Islands** (new) | Every topic an island in a dark sea |
-| **Vortex** (new) | Notes on spiral arms, drawn towards the center |
-| **Bridges** (new) | Notes on one line in order of time, links as arches above it |
-| **Mandala** (new) | Notes on a rim, links woven through the middle |
-| **Crystal** (new) | Every topic a crystal growing out of the core |
-| **Helix** (new) | DNA: topics along the axis, notes are the pairs |
-| **Tree of life** (new) | One fibre per topic, from the root through the trunk into its bough |
-| **Jellyfish** (new) | Topics are its glowing arms |
-| **Cortex** (rebuilt) | A folded brain, topics are regions of its surface |
-| **Web** (rebuilt) | A spider's web with your notes as dew |
-| **Planets** (was Galaxy) | Every topic a planet on its orbit, some with rings |
-| **Supernova** (rebuilt) | The moment after the blast, every topic a plume |
-| **Northern lights** (was Curtains) | One long curtain of light, topics follow each other along it |
-| **Blossom** | Petals open around the center note |
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/minimal.webp" alt="Minimal look: Main notes around the center, their side notes around them, no glow." width="100%"><br><b>Minimal</b><br><sub>Main notes around the center, their side notes around them, no glow.<br><b>Good for:</b> Everyday use, small vaults, reading note names<br><b>Camera:</b> <i>Quiet walk</i>, a calm round with a few slow approaches<br><b>Signal:</b> Comet</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/reactor.webp" alt="Core look: Broken rings around a bright core, one arc per topic." width="100%"><br><b>Core</b><br><sub>Broken rings around a bright core, one arc per topic.<br><b>Good for:</b> Comparing topic sizes at a glance<br><b>Camera:</b> <i>Through the rings</i>, the rings turn, the camera dips to their edge and slides through<br><b>Signal:</b> Charge</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/nerve.webp" alt="Nerve look: Light runs from the center note and frays into threads." width="100%"><br><b>Nerve</b><br><sub>Light runs from the center note and frays into threads.<br><b>Good for:</b> Seeing which notes hang on which main note<br><b>Camera:</b> <i>Along a nerve</i>, in close, a held look, out on another side<br><b>Signal:</b> Relay</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/stream.webp" alt="Timeline look: Topics split off one body of light and split again, oldest on one side, newest on the other." width="100%"><br><b>Timeline</b><br><sub>Topics split off one body of light and split again, oldest on one side, newest on the other.<br><b>Good for:</b> Seeing when topics started<br><b>Camera:</b> <i>From old to new</i>, travels along the body, then stands back<br><b>Signal:</b> Current</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/wave.webp" alt="Wave look: A sheet of dots under a slow swell." width="100%"><br><b>Wave</b><br><sub>A sheet of dots under a slow swell.<br><b>Good for:</b> A calm background, large vaults<br><b>Camera:</b> <i>Over the water</i>, low above it, then high, then round<br><b>Signal:</b> Drop</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/compass.webp" alt="Compass look: A cloud of points inside a dial that shows the share of each topic." width="100%"><br><b>Compass</b><br><sub>A cloud of points inside a dial that shows the share of each topic.<br><b>Good for:</b> The balance between topics<br><b>Camera:</b> <i>Four bearings</i>, a quarter turn, a pause, the next bearing<br><b>Signal:</b> Bearing</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/ribbon.webp" alt="Northern lights look: One long curtain of light, topics follow each other along it." width="100%"><br><b>Northern lights</b><br><sub>One long curtain of light, topics follow each other along it.<br><b>Good for:</b> A quiet, wide picture<br><b>Camera:</b> <i>Under the lights</i>, a slow walk along the curtain, looking up<br><b>Signal:</b> Hem of light</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/petals.webp" alt="Blossom look: Petals opening around the center note, one per topic." width="100%"><br><b>Blossom</b><br><sub>Petals opening around the center note, one per topic.<br><b>Good for:</b> A handful of clear topics<br><b>Camera:</b> <i>Down to the petals</i>, from straight above in a spiral<br><b>Signal:</b> Pollen</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/circuit.webp" alt="Circuit look: Topics as chips on a board, joined by conducting paths." width="100%"><br><b>Circuit</b><br><sub>Topics as chips on a board, joined by conducting paths.<br><b>Good for:</b> Finding a topic quickly, technical vaults<br><b>Camera:</b> <i>Board inspection</i>, chip by chip, tilted<br><b>Signal:</b> Data packets</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/isles.webp" alt="Islands look: Every topic an island in a dark sea." width="100%"><br><b>Islands</b><br><sub>Every topic an island in a dark sea.<br><b>Good for:</b> Topics with few links between them<br><b>Camera:</b> <i>Around the archipelago</i>, coast, lagoon, high above<br><b>Signal:</b> Beacon</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/vortex.webp" alt="Vortex look: Notes on spiral arms, drawn towards the center." width="100%"><br><b>Vortex</b><br><sub>Notes on spiral arms, drawn towards the center.<br><b>Good for:</b> Large vaults, an energetic picture<br><b>Camera:</b> <i>Into the throat</i>, over the rim, down, and out again<br><b>Signal:</b> Pull</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/bridges.webp" alt="Bridges look: Notes on one line in order of time, links as arches above it." width="100%"><br><b>Bridges</b><br><sub>Notes on one line in order of time, links as arches above it.<br><b>Good for:</b> Links between old and new notes<br><b>Camera:</b> <i>Under the arches</i>, a slow dolly along the shore<br><b>Signal:</b> Bridge</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/mandala.webp" alt="Mandala look: Notes on a rim, links woven through the middle." width="100%"><br><b>Mandala</b><br><sub>Notes on a rim, links woven through the middle.<br><b>Good for:</b> Links that cross topics<br><b>Camera:</b> <i>Sinking wheel</i>, the picture turns while the view sinks into its middle<br><b>Signal:</b> Weave</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/crystal.webp" alt="Crystal look: Every topic a crystal growing out of the core." width="100%"><br><b>Crystal</b><br><sub>Every topic a crystal growing out of the core.<br><b>Good for:</b> Compact topics, screenshots<br><b>Camera:</b> <i>Light on facets</i>, small turns, one crystal at a time<br><b>Signal:</b> Refraction</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/web.webp" alt="Web look: A spider's web with your notes as dew." width="100%"><br><b>Web</b><br><sub>A spider's web with your notes as dew.<br><b>Good for:</b> Many side notes per topic<br><b>Camera:</b> <i>On a thread</i>, close along the dew, a slow swing, back out<br><b>Signal:</b> Weave</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/galaxy.webp" alt="Planets look: Every topic a planet on its orbit, some with rings." width="100%"><br><b>Planets</b><br><sub>Every topic a planet on its orbit, some with rings.<br><b>Good for:</b> Clearly separate topics<br><b>Camera:</b> <i>Past the planets</i>, low over the orbits, then from high above<br><b>Signal:</b> Pull</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/supernova.webp" alt="Supernova look: The moment after the burst, every topic a jet." width="100%"><br><b>Supernova</b><br><sub>The moment after the burst, every topic a jet.<br><b>Good for:</b> A dramatic first look<br><b>Camera:</b> <i>With the blast</i>, thrown back, then through the debris to the core<br><b>Signal:</b> Charge</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/cortex.webp" alt="Cortex look: A folded brain, topics are regions of its surface." width="100%"><br><b>Cortex</b><br><sub>A folded brain, topics are regions of its surface.<br><b>Good for:</b> The vault as a "second brain"<br><b>Camera:</b> <i>Around the brain</i>, into the gap between the halves, over the folds<br><b>Signal:</b> Relay</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/helix.webp" alt="Helix look: DNA: topics along the axis, notes are the pairs." width="100%"><br><b>Helix</b><br><sub>DNA: topics along the axis, notes are the pairs.<br><b>Good for:</b> Topics in a row, wide panes<br><b>Camera:</b> <i>Along the ladder</i>, follows the axis while it turns<br><b>Signal:</b> Data packets</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/tree.webp" alt="Tree of life look: One fibre per topic, from the root through the trunk into its bough." width="100%"><br><b>Tree of life</b><br><sub>One fibre per topic, from the root through the trunk into its bough.<br><b>Good for:</b> Showing how everything grows from one note<br><b>Camera:</b> <i>Up the trunk</i>, around the crown, then back<br><b>Signal:</b> Current</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/jelly.webp" alt="Jellyfish look: Topics are its glowing arms." width="100%"><br><b>Jellyfish</b><br><sub>Topics are its glowing arms.<br><b>Good for:</b> A calm picture with long topics<br><b>Camera:</b> <i>Drifting</i>, from below into the bell, down along the arms<br><b>Signal:</b> Hem of light</sub></td>
+  </tr>
+</table>
 
-**Topics** are found in any vault from its folders, tags or links. Each keeps its color and its place while the vault grows; a new topic takes a free place and a new color, and a renamed folder keeps both.
+### An empty vault, and one that grows
+
+- **Empty vault:** the view says that there is nothing to show yet and how to begin. The first note appears by itself.
+- **First notes:** a handful of notes is enough; a look needs no folders, tags or settings.
+- **New topics:** topics are found in any vault from its folders, tags or links. Each keeps its color and its place while the vault grows; a new topic takes a free place and a new color, and a renamed folder keeps both.
 
 **Background** switches off everything behind the notes in any look. A look remembers what you changed in it; *Defaults of this look* and *Defaults of all looks* bring the original back. **+ Save this look** keeps the current settings under a name of your own; saved looks can be renamed, deleted, exported to a file and imported again.
 
-### Agent pulses
+### Together with Agent Pulse
 
 Install and enable Agent Pulse. Mindscape detects it, tells it to leave this view to Mindscape, and draws the effects itself inside the same 3D scene: halos, expanding rings, comets that follow the curved links with a trail, dashed jump arcs, constellation lines, heat glow and synapse flashes. Each look has an effect of its own that follows its threads; you can also pick one effect for all looks. Style, duration and intensity come from the Agent Pulse settings. Pulses pause while the view is hidden. With the system setting *reduce motion* only a still halo is drawn.
 
@@ -308,9 +325,9 @@ Everyday tuning (bloom, physics, appearance, backdrop, cruise, tour, filter, tag
 | | Starfield background | Toggle |
 | | Note names | Off, main notes, or by zoom |
 | | Label size | 80 to 160 % |
-| Quality and motion | Idle cruise | Drift around the graph after a few seconds without input (off by default) |
-| | Rotation axis | *Horizontal →*, *Horizontal ←*, *Vertical ↕*, *Diagonal ⤢*, *Multi-axis (auto)* |
-| | Cruise speed | `0.1×` to `4.0×` multiplier |
+| Quality and motion | Idle cruise | The camera moves on its own after a few seconds without input (on by default) |
+| | Rotation axis | *Cinematic* (default) or one of 13 others, see [Auto-orbit rotation modes](#auto-orbit-rotation-modes) |
+| | Cruise speed | `0.1×` to `4.0×` (default `1×`), remembered per look |
 | | Return delay | Seconds to wait after a click or drag before the view returns to its center and turns again (1 to 60, or never) |
 | | Center halo | A thin turning ring around the pinned center note |
 | | Orbit after clicking a note | Slowly circle a note after flying to it |
@@ -417,6 +434,9 @@ The release build lands in `dist/` (`main.js`, `manifest.json`, `styles.css`). D
 | It is slow or the fan runs | Set **Rendering quality** to Low or Balanced, and **Motion** to Reduced |
 | A note is missing | Check **Show orphan notes** and the folder filter. Phones show the 1,500 most-linked notes |
 | The view went black after sleep | It recovers by itself within a few seconds; if not, click the message in the view |
+| A look is too bright or too dark | Move **Brightness** at the top of the panel, or run the commands *Brighter* and *Darker* |
+| Topics look alike | Raise **Colour separation** at the top of the panel |
+| The camera moves and you do not want it to | Pause button at the top of the panel, or the command *Motion on or off* |
 | The colors differ from the core graph | Use **Import 2D colors** in the panel |
 
 Still stuck? [Open an issue](https://github.com/yigityildiz0/obsidian-mindscape/issues) with your Obsidian version, system and graphics card.
@@ -440,6 +460,13 @@ Mindscape never edits, creates or deletes your notes. Note contents are not stor
 ## Updating
 
 Tell your AI assistant **“update”**: the plugin's `main.js` starts with a link to [UPDATE.md](UPDATE.md), which gives it the repository, your version and the safe steps.
+
+## Uninstalling
+
+1. **Settings, Community plugins**, find **Mindscape**, press the bin icon. This removes the folder `.obsidian/plugins/mindscape` with your settings and the position cache.
+2. If you installed it with BRAT, also remove it from the list in the BRAT settings, otherwise BRAT installs it again.
+
+Your notes are not affected: Mindscape never writes to them.
 
 ## Credits and license
 
@@ -466,14 +493,25 @@ Mindscape is maintained by [Yiğit Yıldız](https://github.com/yigityildiz0). L
 
 > [Galaxy View](https://github.com/Longwind1984/galaxy-view) eklentisine dayanır (yazar: Rick, Longwind1984; MIT). Mindscape; yeni kontroller, ön ayarlar ve ajan entegrasyonu ekleyen bir çataldır (fork).
 
-Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dönüşür. Kamera, çekirdek Graf görünümünden bildiğin gibi davranır: sürükleyerek kaydır, tekerlekle imlece doğru yaklaş. Bir yerleşim seç (klasörlerin lob olduğu bir beyin, spiral bir gökada, sade açık bir sayfa). İsteğe bağlı [Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse) eklentisiyle yapay zekâ ajanlarının notları okuyup yazarken bağlantılar boyunca akan ışığı da izleyebilirsin.
+Notların parlayan düğümlere, bağlantıların ince ışık ipliklerine dönüşür. Kamera, çekirdek Graf görünümünden bildiğin gibi davranır: sürükleyerek kaydır, tekerlekle imlece doğru yaklaş. Yirmi bir görünümden birini seç: sinir hücresi, zaman çizgisi, pusula, ağaç, kıvrımlı bir beyin ya da sakin, sade bir graf. İsteğe bağlı [Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse) eklentisiyle yapay zekâ ajanlarının notları okuyup yazarken bağlantılar boyunca akan ışığı da izleyebilirsin.
 
 <p align="center">
-  <img src="docs/assets/turkish.png" alt="Türkçe arayüzde seçili bir not: on iki görünüm, klasör filtresi, bağlantılarda akan ışık, not kartı ve gezinme düğmeleri işaretli" width="100%" /><br/>
+  <img src="docs/assets/demo.gif" alt="Hareketli görüntü: altı görünüm art arda açılıyor, kamera her birinin içinden geçiyor, renkli nabızlar bağlantılarda akıyor" width="100%" /><br/>
+  <sub>Yirmi bir görünümden altısı; her biri kendi açılışı, kamerası ve nabzıyla. <a href="docs/assets/demo.mp4">Tam kalite video (MP4)</a></sub>
+</p>
+
+**Üç adımda başla**
+
+1. Obsidian'da [BRAT](https://github.com/TfTHacker/obsidian42-brat) eklentisini kur, **Add a beta plugin for testing** komutunu çalıştırıp `yigityildiz0/obsidian-mindscape` yaz. [Öteki yollar](#kurulum)
+2. **Ayarlar, Topluluk eklentileri** altında **Mindscape**'i aç.
+3. Sol şeritteki beyin simgesine, sonra panelde bir görünüme tıkla.
+
+<p align="center">
+  <img src="docs/assets/turkish.png" alt="Türkçe arayüz: solda hızlı ayarlar ve yirmi bir görünüm, ortada seçili not ve aydınlanan bağlantıları, yanında not kartı" width="100%" /><br/>
   <sub>Bir not seçince çevresi aydınlanır. Görsellerdeki bütün notlar uydurmadır.</sub>
 </p>
 
-> **1.5.0 ile gelenler:** Graf artık merkez nottan çıkan ana notlar ve çevrelerindeki yan notlarla dağınık bir 3B bulut olarak kurulur. Yeni **Hologram** görünümü, baştan çizilen **Sade**, **merkeze dönüş süresi**, konu göstergesi, dört yeni ajan nabzı ve hareketsizken duran çizim eklendi. [Bütün değişiklikler](CHANGELOG.md)
+> **1.7 ile gelenler:** her görünüme özel **açılış, kamera sekansı ve nabız efekti**, dokuz yeni görünüm (**Devre, Adalar, Girdap, Köprüler, Mandala, Kristal, Sarmal, Hayat ağacı, Denizanası**), baştan yapılan beş görünüm, isteğe bağlı açılış sesi, üzerine gelince gerçek önizleme, panelin başında hızlı ayarlar ve kasa büyürken yerini kendisi bulan konular. [Bütün değişiklikler](CHANGELOG.md)
 
 ## Ne yapar?
 
@@ -597,7 +635,7 @@ Geri kalan her şey (toplu GPU çizimi, Web Worker yerleşimi, Tag Lens, Canvas 
 
 ### Temalar
 
-Yan panelden ya da **Ayarlar, Mindscape, Görünüm** altından genel temayı seç. Sol panel, not kartı, etiketler, gezinme düğmeleri, yardım kartı, ince kaydırma çubukları ve 12 ön ayarın tamamı birlikte uyum sağlar.
+Yan panelden ya da **Ayarlar, Mindscape, Görünüm** altından genel temayı seç. Sol panel, not kartı, etiketler, gezinme düğmeleri, yardım kartı, ince kaydırma çubukları ve bütün görünümler birlikte uyum sağlar.
 
 | Tema | Görünüm | Renk tonu seçici |
 |---|---|---|
@@ -622,39 +660,57 @@ Hareketi panelin başındaki oynat düğmesiyle açarsın. Kameraya dokunmayı b
 
 Hızı `0.1×` ile `4.0×` arasında ayarlarsın; her görünüm için ayrı hatırlanır. **Açılış sesi** her görünümün açılışına yumuşak bir ses ekler (varsayılan kapalı). **Dönüş merkezi** grafın merkezi, seçili not ya da belirli bir nottur. Azaltılmış harekette hepsi durur.
 
-### Ön ayarlar
+### Görünümler
 
-Üzerine gelince görünümün kendisini görürsün, tıklayınca açılır. Her görünümün kendi açılışı, kamera sekansı ve nabız efekti vardır.
+Üzerine gelince görünümün kendisini görürsün, tıklayınca açılır. Her görünümün kendi açılışı, kamera sekansı, temposu ve nabzı vardır. *Nabız*, [Agent Pulse](https://github.com/yigityildiz0/obsidian-agent-pulse#efektler) kuruluysa o görünümün aldığı efekttir.
 
-| Görünüm | Resim |
-|---|---|
-| **Sade** | Varsayılan: ana notlar merkezin çevresinde, yan notlar onların çevresinde, parlama yok |
-| **Çekirdek** | Parlak bir çekirdeğin etrafında dönen kırık halkalar, konu başına bir yay |
-| **Sinir** | Işık merkez nottan çıkar, liflere ayrılır |
-| **Zaman çizgisi** | Konular yatay bir ışık gövdesinden ayrılıp yeniden dallanır |
-| **Dalga** | Yavaşça kabaran bir nokta örtüsü |
-| **Pusula** | Konuların payını gösteren kadranın içinde nokta bulutu |
-| **Devre** (yeni) | Konular, iletken yollarla bağlanan yongalar |
-| **Adalar** (yeni) | Her konu karanlık denizde bir ada |
-| **Girdap** (yeni) | Notlar merkeze çekilen sarmal kollarda |
-| **Köprüler** (yeni) | Notlar zaman sırasıyla bir çizgide, bağlantılar üstünde kemer |
-| **Mandala** (yeni) | Notlar çemberde, bağlantılar ortadan dokunur |
-| **Kristal** (yeni) | Her konu çekirdekten büyüyen bir kristal |
-| **Sarmal** (yeni) | DNA: konular eksen boyunca, notlar basamaklar |
-| **Hayat ağacı** (yeni) | Kökten gövdeye, oradan kendi dalına konu başına bir lif |
-| **Denizanası** (yeni) | Konular onun ışıyan kolları |
-| **Korteks** (baştan yapıldı) | Kıvrımlı bir beyin, konular yüzeyinin bölgeleri |
-| **Ağ** (baştan yapıldı) | Notların çiy damlası olduğu örümcek ağı |
-| **Gezegenler** (eski Galaksi) | Her konu yörüngesinde bir gezegen, bazıları halkalı |
-| **Süpernova** (baştan yapıldı) | Patlamadan hemen sonraki an, her konu bir püskürme |
-| **Kutup ışıkları** (eski Işık perdesi) | Uzun bir ışık perdesi, konular boyunca art arda |
-| **Açılım** | Merkez notun çevresinde açılan taçyapraklar |
+<table>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/minimal.webp" alt="Sade görünümü: Ana notlar merkezin, yan notlar ana notların çevresinde; parlama yok." width="100%"><br><b>Sade</b><br><sub>Ana notlar merkezin, yan notlar ana notların çevresinde; parlama yok.<br><b>Ne zaman:</b> Günlük kullanım, küçük kasa, not adlarını okumak<br><b>Kamera:</b> <i>Sakin yürüyüş</i>, yavaş yaklaşmalarla sakin bir tur<br><b>Nabız:</b> Kuyruklu yıldız</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/reactor.webp" alt="Çekirdek görünümü: Parlak çekirdeğin çevresinde kırık halkalar, konu başına bir yay." width="100%"><br><b>Çekirdek</b><br><sub>Parlak çekirdeğin çevresinde kırık halkalar, konu başına bir yay.<br><b>Ne zaman:</b> Konu büyüklüklerini bir bakışta karşılaştırmak<br><b>Kamera:</b> <i>Halkaların içinden</i>, halkalar döner, kamera kenara inip aralarından süzülür<br><b>Nabız:</b> Halka şarjı</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/nerve.webp" alt="Sinir görünümü: Işık merkez nottan çıkar, liflere ayrılır." width="100%"><br><b>Sinir</b><br><sub>Işık merkez nottan çıkar, liflere ayrılır.<br><b>Ne zaman:</b> Hangi notun hangi ana nota bağlı olduğunu görmek<br><b>Kamera:</b> <i>Sinir boyunca</i>, içeri yaklaşır, durup bakar, başka yandan çıkar<br><b>Nabız:</b> Sinaps sıçraması</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/stream.webp" alt="Zaman çizgisi görünümü: Konular bir ışık gövdesinden ayrılıp yeniden dallanır; eskiler bir yanda, yeniler öbür yanda." width="100%"><br><b>Zaman çizgisi</b><br><sub>Konular bir ışık gövdesinden ayrılıp yeniden dallanır; eskiler bir yanda, yeniler öbür yanda.<br><b>Ne zaman:</b> Konuların ne zaman başladığını görmek<br><b>Kamera:</b> <i>Eskiden yeniye</i>, gövde boyunca ilerler, sonra geri çekilir<br><b>Nabız:</b> Akıntı</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/wave.webp" alt="Dalga görünümü: Yavaşça kabaran bir nokta örtüsü." width="100%"><br><b>Dalga</b><br><sub>Yavaşça kabaran bir nokta örtüsü.<br><b>Ne zaman:</b> Sakin arka plan, büyük kasa<br><b>Kamera:</b> <i>Su üstünde</i>, önce alçaktan, sonra yüksekten, sonra çevresinden<br><b>Nabız:</b> Damla</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/compass.webp" alt="Pusula görünümü: Her konunun payını gösteren kadranın içinde nokta bulutu." width="100%"><br><b>Pusula</b><br><sub>Her konunun payını gösteren kadranın içinde nokta bulutu.<br><b>Ne zaman:</b> Konular arasındaki denge<br><b>Kamera:</b> <i>Dört yön</i>, çeyrek döner, durur, sonraki yöne geçer<br><b>Nabız:</b> Kerteriz</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/ribbon.webp" alt="Kutup ışıkları görünümü: Uzun bir ışık perdesi, konular boyunca art arda." width="100%"><br><b>Kutup ışıkları</b><br><sub>Uzun bir ışık perdesi, konular boyunca art arda.<br><b>Ne zaman:</b> Sakin, geniş bir görüntü<br><b>Kamera:</b> <i>Işıkların altında</i>, perde boyunca yukarı bakarak yavaş yürüyüş<br><b>Nabız:</b> Işık eteği</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/petals.webp" alt="Açılım görünümü: Merkez notun çevresinde açılan taçyapraklar, konu başına bir tane." width="100%"><br><b>Açılım</b><br><sub>Merkez notun çevresinde açılan taçyapraklar, konu başına bir tane.<br><b>Ne zaman:</b> Az sayıda belirgin konu<br><b>Kamera:</b> <i>Yapraklara iniş</i>, tam tepeden sarmal çizerek iner<br><b>Nabız:</b> Polen</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/circuit.webp" alt="Devre görünümü: Konular, iletken yollarla bağlanan yongalar." width="100%"><br><b>Devre</b><br><sub>Konular, iletken yollarla bağlanan yongalar.<br><b>Ne zaman:</b> Bir konuyu hızla bulmak, teknik kasalar<br><b>Kamera:</b> <i>Kart denetimi</i>, eğik açıyla yonga yonga gezer<br><b>Nabız:</b> Veri paketleri</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/isles.webp" alt="Adalar görünümü: Her konu karanlık denizde bir ada." width="100%"><br><b>Adalar</b><br><sub>Her konu karanlık denizde bir ada.<br><b>Ne zaman:</b> Aralarında az bağlantı olan konular<br><b>Kamera:</b> <i>Takımada turu</i>, kıyı, lagün, yüksekten bakış<br><b>Nabız:</b> Fener</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/vortex.webp" alt="Girdap görünümü: Merkeze çekilen sarmal kollarda notlar." width="100%"><br><b>Girdap</b><br><sub>Merkeze çekilen sarmal kollarda notlar.<br><b>Ne zaman:</b> Büyük kasa, hareketli görüntü<br><b>Kamera:</b> <i>Girdabın içine</i>, kenardan aşar, dibe iner, geri çıkar<br><b>Nabız:</b> Çekim</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/bridges.webp" alt="Köprüler görünümü: Notlar zaman sırasıyla bir çizgide, bağlantılar üstünde kemer." width="100%"><br><b>Köprüler</b><br><sub>Notlar zaman sırasıyla bir çizgide, bağlantılar üstünde kemer.<br><b>Ne zaman:</b> Eski ve yeni notlar arasındaki bağlar<br><b>Kamera:</b> <i>Kemerlerin altında</i>, kıyı boyunca yavaş kaydırma<br><b>Nabız:</b> Kemer</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/mandala.webp" alt="Mandala görünümü: Notlar çemberde, bağlantılar ortadan dokunur." width="100%"><br><b>Mandala</b><br><sub>Notlar çemberde, bağlantılar ortadan dokunur.<br><b>Ne zaman:</b> Konuları aşan bağlantılar<br><b>Kamera:</b> <i>Batan çark</i>, görüntü dönerken bakış ortasına iner<br><b>Nabız:</b> Dokuma</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/crystal.webp" alt="Kristal görünümü: Her konu çekirdekten büyüyen bir kristal." width="100%"><br><b>Kristal</b><br><sub>Her konu çekirdekten büyüyen bir kristal.<br><b>Ne zaman:</b> Derli toplu konular, ekran görüntüsü<br><b>Kamera:</b> <i>Yüzeylerde ışık</i>, küçük dönüşlerle kristal kristal<br><b>Nabız:</b> Kırılma</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/web.webp" alt="Ağ görünümü: Notların çiy damlası olduğu örümcek ağı." width="100%"><br><b>Ağ</b><br><sub>Notların çiy damlası olduğu örümcek ağı.<br><b>Ne zaman:</b> Konu başına çok yan not<br><b>Kamera:</b> <i>İpliğe asılı</i>, damlaların yakınından geçer, yavaşça sallanır, geri çekilir<br><b>Nabız:</b> Dokuma</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/galaxy.webp" alt="Gezegenler görünümü: Her konu yörüngesinde bir gezegen, bazıları halkalı." width="100%"><br><b>Gezegenler</b><br><sub>Her konu yörüngesinde bir gezegen, bazıları halkalı.<br><b>Ne zaman:</b> Birbirinden ayrı konular<br><b>Kamera:</b> <i>Gezegenlerin yanından</i>, yörüngelerin üstünden alçak, sonra yüksekten<br><b>Nabız:</b> Çekim</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/supernova.webp" alt="Süpernova görünümü: Patlamadan hemen sonraki an, her konu bir püskürme." width="100%"><br><b>Süpernova</b><br><sub>Patlamadan hemen sonraki an, her konu bir püskürme.<br><b>Ne zaman:</b> Çarpıcı bir ilk bakış<br><b>Kamera:</b> <i>Patlamayla birlikte</i>, geri savrulur, sonra kalıntıların içinden çekirdeğe<br><b>Nabız:</b> Halka şarjı</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/cortex.webp" alt="Korteks görünümü: Kıvrımlı bir beyin, konular yüzeyinin bölgeleri." width="100%"><br><b>Korteks</b><br><sub>Kıvrımlı bir beyin, konular yüzeyinin bölgeleri.<br><b>Ne zaman:</b> Kasayı "ikinci beyin" olarak görmek<br><b>Kamera:</b> <i>Beynin çevresinde</i>, iki yarının arasına, kıvrımların üstüne<br><b>Nabız:</b> Sinaps sıçraması</sub></td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top"><img src="docs/assets/looks/helix.webp" alt="Sarmal görünümü: DNA: konular eksen boyunca, notlar basamaklar." width="100%"><br><b>Sarmal</b><br><sub>DNA: konular eksen boyunca, notlar basamaklar.<br><b>Ne zaman:</b> Sıralı konular, geniş bölmeler<br><b>Kamera:</b> <i>Merdiven boyunca</i>, dönerken ekseni izler<br><b>Nabız:</b> Veri paketleri</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/tree.webp" alt="Hayat ağacı görünümü: Kökten gövdeye, oradan kendi dalına konu başına bir lif." width="100%"><br><b>Hayat ağacı</b><br><sub>Kökten gövdeye, oradan kendi dalına konu başına bir lif.<br><b>Ne zaman:</b> Her şeyin tek nottan büyüdüğünü göstermek<br><b>Kamera:</b> <i>Gövdeden yukarı</i>, tacın çevresinden dolanır, geri çekilir<br><b>Nabız:</b> Akıntı</sub></td>
+    <td width="33%" valign="top"><img src="docs/assets/looks/jelly.webp" alt="Denizanası görünümü: Konular onun ışıyan kolları." width="100%"><br><b>Denizanası</b><br><sub>Konular onun ışıyan kolları.<br><b>Ne zaman:</b> Uzun konularla sakin bir görüntü<br><b>Kamera:</b> <i>Birlikte süzülme</i>, alttan çana, sonra kollar boyunca aşağı<br><b>Nabız:</b> Işık eteği</sub></td>
+  </tr>
+</table>
 
-**Konular** her kasada klasörlerden, etiketlerden ya da bağlantılardan bulunur. Kasa büyürken her konu rengini ve yerini korur; yeni konu boş bir yer ve yeni bir renk alır, adı değişen klasör ikisini de korur.
+### Boş kasa ve büyüyen kasa
+
+- **Boş kasa:** görünüm henüz gösterilecek bir şey olmadığını ve nasıl başlayacağını yazar. İlk not kendiliğinden belirir.
+- **İlk notlar:** birkaç not yeter; görünümler klasör, etiket ya da ayar istemez.
+- **Yeni konular:** konular her kasada klasörlerden, etiketlerden ya da bağlantılardan bulunur. Kasa büyürken her konu rengini ve yerini korur; yeni konu boş bir yer ve yeni bir renk alır, adı değişen klasör ikisini de korur.
 
 **Arka plan** düğmesi her görünümde notların ardındaki her şeyi kapatır. Görünümler yaptığın değişiklikleri hatırlar; *Bu görünümün varsayılanı* ve *Tüm görünümlerin varsayılanı* ilk hâline döndürür. Kendi görünümünü adlandırıp kaydedebilir, dosyaya aktarabilir ve içe alabilirsin.
 
-### Ajan nabızları
+### Agent Pulse ile birlikte
 
 Agent Pulse'ı kur ve etkinleştir. Mindscape onu algılar, bu görünümü kendisinin çizeceğini bildirir ve efektleri aynı 3D sahnenin içinde kendisi çizer: haleler, genişleyen halkalar, kıvrımlı bağlantıları kuyruklu izle izleyen kuyruklu yıldızlar, kesikli atlama yayları, takımyıldızı çizgileri, ısı parıltısı ve sinaps çakmaları. Her görünümün, ipliklerini izleyen kendi efekti vardır; istersen hepsi için tek efekt seçersin. Stil, süre ve yoğunluk Agent Pulse ayarlarından gelir. Görünüm gizliyken nabızlar durur. Sistemde *hareketi azalt* seçiliyse yalnızca durağan bir hale çizilir.
 
@@ -724,9 +780,9 @@ Günlük ince ayarlar (parlama, fizik, görünüm, arka plan, gezinti, tur, filt
 | | Renk tonu | *Hafif koyu* ve *Renkli aydınlık* seçiliyken görünür; panel ve arka plan tonu |
 | | Yıldız alanı arka planı, yakınlaştırmaya duyarlı etiketler | Aç/kapa düğmeleri |
 | | Etiket boyutu | %80 ile %160 arası |
-| Kalite ve hareket | Boşta gezinti | Birkaç saniye işlem yapılmazsa kamera grafın etrafında süzülür (varsayılan kapalı) |
-| | Dönüş ekseni | *Yatay →*, *Yatay ←*, *Dikey ↕*, *Çapraz ⤢*, *Çok eksenli (otomatik)* |
-| | Dönüş hızı | `0.1×` ile `4.0×` arası hız çarpanı |
+| Kalite ve hareket | Boşta gezinti | Birkaç saniye işlem yapılmazsa kamera kendi kendine hareket eder (varsayılan açık) |
+| | Dönüş ekseni | *Sinematik* (varsayılan) ya da 13 başka hareket, bkz. [Otomatik dönüş eksenleri](#otomatik-dönüş-eksenleri) |
+| | Dönüş hızı | `0.1×` ile `4.0×` arası (varsayılan `1×`), görünüm başına hatırlanır |
 | | Tıklanan notun çevresinde dön | Bir nota uçtuktan sonra kamera onun çevresinde yavaşça döner |
 | | Hareket | Sistem, Azaltılmış ya da Tam. Azaltılmış; süzülmeyi, yıldız kırpışmasını ve boşta gezinmeyi durdurur |
 | | Bağlarda akan ışık | Seçili nottaki akış efekti |
@@ -813,6 +869,9 @@ Sürüm derlemesi `dist/` içine çıkar (`main.js`, `manifest.json`, `styles.cs
 | Yavaş ya da fan çalışıyor | **İşleme kalitesi**ni Düşük ya da Dengeli, **Hareket**i Azaltılmış yap |
 | Bir not görünmüyor | **Yetim notları göster** ayarına ve klasör filtresine bak. Telefonda en çok bağlantısı olan 1.500 not gösterilir |
 | Uykudan sonra görünüm karardı | Birkaç saniyede kendiliğinden düzelir; düzelmezse görünümdeki iletiye tıkla |
+| Görünüm çok parlak ya da çok karanlık | Panelin başındaki **Parlaklık**ı kaydır ya da *Parlaklığı artır / azalt* komutlarını kullan |
+| Konular birbirine benziyor | Panelin başındaki **Renk ayrımı**nı artır |
+| Kameranın hareket etmesini istemiyorsun | Panelin başındaki duraklat düğmesi ya da *Hareketi aç veya kapat* komutu |
 | Renkler çekirdek graftan farklı | Panelde **2D renkleri içe aktar**'ı kullan |
 
 Çözülmediyse Obsidian sürümünü, sistemini ve ekran kartını yazıp [sorun bildir](https://github.com/yigityildiz0/obsidian-mindscape/issues).
@@ -836,6 +895,13 @@ Mindscape notlarını hiçbir zaman düzenlemez, oluşturmaz ya da silmez. Not i
 ## Güncelleme
 
 Yapay zekâ asistanına **“güncelle”** demek yeterli: eklentinin `main.js` dosyasının başında adresi duran [UPDATE.md](UPDATE.md) ona depoyu, kurulu sürümü ve güvenli adımları söyler.
+
+## Kaldırma
+
+1. **Ayarlar, Topluluk eklentileri** altında **Mindscape**'i bul, çöp kutusu simgesine bas. `.obsidian/plugins/mindscape` klasörü ayarların ve konum önbelleğiyle birlikte silinir.
+2. BRAT ile kurduysan BRAT ayarlarındaki listeden de çıkar; yoksa BRAT yeniden kurar.
+
+Notların etkilenmez: Mindscape onlara hiç yazmaz.
 
 ## Katkı verenler ve lisans
 

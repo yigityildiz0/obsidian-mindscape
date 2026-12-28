@@ -20,6 +20,8 @@ export type Lang = 'en' | 'zh' | 'de' | 'it' | 'es' | 'pt' | 'tr' | 'fr' | 'ja' 
  */
 export type Dict = Record<keyof typeof EN, string>;
 export type LangPref = 'auto' | Lang;
+/** Name key of a built-in look: every look needs one, a test checks that. */
+export const presetNameKey = (id: string): keyof Dict => `preset.name.${id}` as keyof Dict;
 
 /** Ordered for the switcher menu; each entry's `name` is its endonym (shown as-is). */
 export const LANGS: { code: Lang; name: string }[] = [

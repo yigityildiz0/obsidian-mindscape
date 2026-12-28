@@ -2156,10 +2156,14 @@ input.gx-tint-picker::-webkit-color-swatch {
 }
 
 .gx-pcard-name {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 	max-width: 100%;
 	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	line-height: 1.2;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
 }
 
 .gx-pcard:has(.gx-mine-ops) .gx-pcard-n {

@@ -2,6 +2,16 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.2] - 2026-12-28
+
+### Fixed
+- **Helix**, **Tree of life** and **Jellyfish** showed their English names in the panel in other languages. Every built-in look is now named in your language, and a test keeps it that way.
+- A main note linked to the selected note had its name written twice; it is now written once.
+- Longer look names, such as *Northern lights*, wrap onto a second line instead of being cut off.
+
+### Documentation
+- New README in English and Turkish with a picture, a use and the camera movement of every look, and `llms.txt` for AI assistants.
+
 ## [1.7.1] - 2026-12-28
 
 First published version of 1.7; 1.7.0 exists only as a tag.

@@ -5,7 +5,7 @@ import type { StylePreset } from '../render/stylePresets';
 import { STYLE_PRESETS } from '../render/stylePresets';
 import type { ColorTheme } from '../render/colorThemes';
 import { COLOR_THEMES } from '../render/colorThemes';
-import { getLang, t, LANGS } from '../i18n';
+import { getLang, presetNameKey, t, LANGS } from '../i18n';
 import type { Lang, LangPref } from '../i18n';
 import { drawPresetIcon } from './presetIcons';
 import { helpLines } from './NavCluster';
@@ -101,31 +101,9 @@ const SECTION_DEFS: { id: string; group: 'look' | 'physics' | 'bloom' | 'space' 
 ];
 
 /** Preset names are translated per language; zh keeps the upstream Chinese name. */
-const I18N_PRESET_NAMES: Record<string, Parameters<typeof t>[0]> = {
-	galaxy: 'preset.name.galaxy',
-	minimal: 'preset.name.minimal',
-	supernova: 'preset.name.supernova',
-	cortex: 'preset.name.cortex',
-	web: 'preset.name.web',
-	reactor: 'preset.name.reactor',
-	nerve: 'preset.name.nerve',
-	stream: 'preset.name.stream',
-	wave: 'preset.name.wave',
-	compass: 'preset.name.compass',
-	ribbon: 'preset.name.ribbon',
-	petals: 'preset.name.petals',
-	circuit: 'preset.name.circuit',
-	isles: 'preset.name.isles',
-	vortex: 'preset.name.vortex',
-	bridges: 'preset.name.bridges',
-	mandala: 'preset.name.mandala',
-	crystal: 'preset.name.crystal',
-};
-
 function presetName(p: StylePreset): string {
 	if (getLang() === 'zh') return p.name;
-	const key = STYLE_PRESETS.includes(p) ? I18N_PRESET_NAMES[p.id] : undefined;
-	return key ? t(key) : (p.nameEn ?? p.name);
+	return STYLE_PRESETS.includes(p) ? t(presetNameKey(p.id)) : (p.nameEn ?? p.name);
 }
 function themeColor(id: string): string {
 	if (id === 'mono' || id === 'inkwell') return 'inherit'; // ink tones: follow the panel text color for contrast
