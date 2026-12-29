@@ -5,7 +5,7 @@
 # Mindscape
 
 <p align="center">
-  <img src="assets/logo.svg" width="112" height="112" alt="Mindscape logo">
+  <img src="assets/kapak-en.png" alt="Mindscape cover: Explore your Obsidian vault in 3D." width="100%">
 </p>
 
 **Explore your Obsidian vault as a cinematic 3D mindscape, with graph-style controls and live AI agent pulses.**
@@ -486,6 +486,10 @@ Mindscape is maintained by [Yiğit Yıldız](https://github.com/yigityildiz0). L
 <a id="turkce"></a>
 
 [English](#english) · **Türkçe**
+
+<p align="center">
+  <img src="assets/kapak-tr.png" alt="Mindscape kapağı: Obsidian notların arasında üç boyutta gez." width="100%">
+</p>
 
 # Türkçe
 
