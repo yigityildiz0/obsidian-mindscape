@@ -123,13 +123,13 @@ export function nerve(kit: Kit): void {
 		});
 		// the crown of the bundle, as one line around it
 		kit.accent(k, (t) => add(h, add(mul(dir, R * 0.2), add(mul(u, Math.cos(t * TAU) * R * 0.17), mul(v, Math.sin(t * TAU) * R * 0.17)))));
-		// loose ends: threads that run out into the dark
+		// loose ends: short frayed threads among the branch's notes; longer ones read as links that lead nowhere
 		for (let q = 0; q < 16 + list.length * 0.7; q++) {
 			const a = kit.rnd(hub, `ea${q}`) * TAU;
 			const wide = 0.25 + 1.1 * kit.rnd(hub, `ew${q}`);
 			const ray = norm(add(dir, add(mul(u, Math.cos(a) * wide), mul(v, Math.sin(a) * wide))));
-			const reach = R * (0.35 + 0.5 * kit.rnd(hub, `el${q}`));
-			thread(out.decor, h, add(h, mul(dir, reach * 0.3)), add(h, mul(ray, reach * 0.6)), add(h, mul(ray, reach)), 16, 13, { from: hub, to: hub, fade: [0.22, 0], seed: kit.rnd(hub, `es${q}`), sway: 4, span: [0.5, 1] });
+			const reach = R * (0.12 + 0.24 * kit.rnd(hub, `el${q}`));
+			thread(out.decor, h, add(h, mul(dir, reach * 0.3)), add(h, mul(ray, reach * 0.6)), add(h, mul(ray, reach)), 16, 8, { from: hub, to: hub, fade: [0.22, 0], seed: kit.rnd(hub, `es${q}`), sway: 4, span: [0.5, 1] });
 		}
 	}
 	kit.haze(420, R * 1.35);

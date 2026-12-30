@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildClusterPlan } from '../src/layout/clusters';
+import { buildClusterPlan, threadNote } from '../src/layout/clusters';
 import { buildForm, FORMS } from '../src/layout/forms';
 import { DEFAULT_SETTINGS, lookStateOf, mergeSettings, parseLooks, sameLook } from '../src/settings';
 import { STYLE_PRESETS } from '../src/render/stylePresets';
@@ -91,5 +91,37 @@ describe('saved looks', () => {
 		const moved = mergeSettings({ activePreset: 'spiral', physics: { spiral: 0.09, repel: 333 } });
 		expect([moved.activePreset, moved.physics.spiral, moved.physics.repel]).toEqual(['galaxy', 0.09, 333]);
 		expect(mergeSettings({ activePreset: 'nebula' }).activePreset).toBe('supernova');
+	});
+});
+
+describe('branches', () => {
+	const v = vault();
+	const plan = () => buildClusterPlan({ ...v, centre: 0 })!;
+
+	it('threads take the colour of their branch, notes of the middle keep their own', () => {
+		const p = plan();
+		for (let i = 0; i < v.nodes.length; i++) {
+			const k = p.cluster[i]!;
+			expect(threadNote(p, i)).toBe(k ? p.hubs[k] : i);
+		}
+		expect(threadNote(null, 5)).toBe(5);
+	});
+
+	it('the loose ends of the nerve look stay among the notes of their branch', () => {
+		const p = plan();
+		const s = buildForm({ form: 'nerve', ids: v.nodes.map((x) => x.id), degree: v.nodes.map((x) => x.degree) }, p);
+		const t = p.targets!;
+		const from = (q: ArrayLike<number>, i: number) => Math.hypot(q[0]! - t[i * 3]!, q[1]! - t[i * 3 + 1]!, q[2]! - t[i * 3 + 2]!);
+		for (let k = 1; k < p.hubs.length; k++) {
+			const hub = p.hubs[k]!;
+			const reach = Math.max(...v.nodes.map((_, i) => (p.cluster[i] === k ? from(t.subarray(i * 3, i * 3 + 3), hub) : 0)));
+			let far = 0;
+			for (let q = 0; q < s.decor.count; q++) {
+				if (s.decor.ref[q * 2] !== hub || s.decor.ref[q * 2 + 1] !== hub) continue;
+				far = Math.max(far, from(s.decor.pos.slice(q * 3, q * 3 + 3), hub));
+			}
+			expect(far).toBeGreaterThan(0);
+			expect(far).toBeLessThan(reach);
+		}
 	});
 });

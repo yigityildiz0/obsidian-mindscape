@@ -2,6 +2,19 @@
 
 All notable changes to Mindscape. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.7.3] - 2026-12-30
+
+### Fixed
+- The threads of a look no longer disappear after the vault changes. A view that opened pale stays drawn, and a new note no longer hides the branches until the next change.
+- A note now sits in the branch of its own topic whenever that topic has a main note, so branches keep one colour and fewer notes float around the middle.
+- With your own colour groups, a note no group covers yet takes the colour most of its linked notes have, instead of an unrelated new colour.
+- A branch's threads are now one colour: a note marked in another colour keeps it on its dot, not on the thread leading to it.
+- The loose ends of the **Nerve** look are short and stay among the notes, so they no longer read as links that lead nowhere.
+- **Web** and **Circuit** keep their place better when a note is added.
+
+### Added
+- A **Looks** heading above the look cards, in all twelve languages.
+
 ## [1.7.2] - 2026-12-28
 
 ### Fixed

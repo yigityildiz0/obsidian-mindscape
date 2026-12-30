@@ -40,6 +40,7 @@ export const JA: Dict = {
 	'panel.group.effects': 'エフェクト',
 	// —— パネル刷新 ——
 	'preset.label': 'プリセット',
+	'preset.looks': 'ビュー',
 	'preset.mine': 'マイプリセット',
 	'preset.sub.galaxy': 'テーマごとに軌道を回る惑星',
 	'preset.sub.minimal': '発光なし · 星なし · 控えめ',

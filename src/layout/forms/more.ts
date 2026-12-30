@@ -31,13 +31,15 @@ export function circuit(kit: Kit): void {
 		const step = (half * 2) / (cols - 1);
 		const cells: V3[] = [];
 		for (let x = 0; x < cols; x++) for (let y = 0; y < cols; y++) {
-			const [px, py] = [(x - (cols - 1) / 2) * step, (y - (cols - 1) / 2) * step];
-			if (Math.hypot(px, py) > step * 0.8) cells.push([c[0] + px, c[1] + py, c[2]]);
+			const [px, py] = [x - (cols - 1) / 2, y - (cols - 1) / 2];
+			const d2 = px * px + py * py;
+			if (d2 > 0.8 ** 2) cells.push([px, py, d2]);
 		}
-		cells.sort((a, b) => Math.hypot(a[0] - c[0], a[1] - c[1]) - Math.hypot(b[0] - c[0], b[1] - c[1]) || a[0] - b[0] || a[1] - b[1]);
+		// Sort before scaling and translating so equidistant pads keep their grid order.
+		cells.sort((a, b) => a[2] - b[2]);
 		list.forEach((i, m) => {
 			const e = cells[m % cells.length]!;
-			kit.put(i, [e[0], e[1], e[2] + Math.floor(m / cells.length) * 12]);
+			kit.put(i, [c[0] + e[0] * step, c[1] + e[1] * step, c[2] + Math.floor(m / cells.length) * 12]);
 		});
 	};
 	/** Straight, then at 45°, then straight again. */

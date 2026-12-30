@@ -40,6 +40,7 @@ export const FR: Dict = {
 	'panel.group.effects': 'Effets',
 	// —— refonte du panneau ——
 	'preset.label': 'Préréglages',
+	'preset.looks': 'Vues',
 	'preset.mine': 'Mes préréglages',
 	'preset.sub.galaxy': 'Chaque sujet, une planète sur son orbite',
 	'preset.sub.minimal': 'Sans lueur · sans étoiles · sobre',

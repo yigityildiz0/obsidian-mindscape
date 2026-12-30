@@ -36,6 +36,7 @@ export const IT: Dict = {
 	'panel.group.galaxies': 'Galassie',
 	'panel.group.effects': 'Effetti',
 	'preset.label': 'Preimpostazioni',
+	'preset.looks': 'Viste',
 	'preset.mine': 'Le mie preimpostazioni',
 	'preset.sub.galaxy': 'Ogni argomento un pianeta sulla sua orbita',
 	'preset.sub.minimal': 'Nessun bagliore · niente stelle · sobrio',

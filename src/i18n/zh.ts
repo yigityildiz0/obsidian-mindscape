@@ -41,6 +41,7 @@ export const ZH: Dict = {
 	'panel.group.effects': '特效',
 	// —— v0.3 面板重构 ——
 	'preset.label': '预设',
+	'preset.looks': '外观',
 	'preset.mine': '我的预设',
 	'preset.sub.galaxy': '每个主题是轨道上的一颗行星',
 	'preset.sub.minimal': '无辉光 · 无背景 · 克制',

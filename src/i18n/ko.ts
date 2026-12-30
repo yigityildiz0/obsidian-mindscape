@@ -40,6 +40,7 @@ export const KO: Dict = {
 	'panel.group.effects': '효과',
 	// —— 패널 개편 ——
 	'preset.label': '프리셋',
+	'preset.looks': '보기',
 	'preset.mine': '내 프리셋',
 	'preset.sub.galaxy': '주제마다 궤도를 도는 행성',
 	'preset.sub.minimal': '발광 없음 · 별 없음 · 절제',

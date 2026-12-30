@@ -41,6 +41,7 @@ export const TR: Dict = {
 	'panel.group.effects': 'Efektler',
 	// —— panel düzeni ——
 	'preset.label': 'Ön ayarlar',
+	'preset.looks': 'Görünümler',
 	'preset.mine': 'Ön ayarlarım',
 	'preset.sub.galaxy': 'Her konu yörüngesinde bir gezegen',
 	'preset.sub.minimal': 'Parlama yok · yıldız yok · sade',

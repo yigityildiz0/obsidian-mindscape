@@ -40,6 +40,7 @@ export const RU: Dict = {
 	'panel.group.effects': 'Эффекты',
 	// —— обновлённая панель ——
 	'preset.label': 'Пресеты',
+	'preset.looks': 'Виды',
 	'preset.mine': 'Мои пресеты',
 	'preset.sub.galaxy': 'Каждая тема — планета на орбите',
 	'preset.sub.minimal': 'Без свечения · без звёзд · сдержанно',

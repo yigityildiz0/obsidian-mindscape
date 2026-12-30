@@ -133,16 +133,18 @@ export function orbweb(kit: Kit): void {
 		const list = members[k]!;
 		const count = Math.max(Math.round(wide / (TAU / spokes)), 1);
 		// cells between the threads, from the hub ring outwards and inwards
-		const step = Math.sqrt((0.5 * wide * (r1 * r1 - r0 * r0)) / (list.length + 2));
 		const cells: { p: V3; far: number }[] = [];
-		const rows = Math.max(Math.round((r1 - r0) / step), 1);
-		const rh = r0 + (r1 - r0) * 0.52;
-		for (let y = 0; y <= rows; y++) {
-			const r = r0 + ((r1 - r0) * (y + 0.35)) / (rows + 0.7);
-			const m = Math.max(Math.round((r * wide) / step), 1);
+		// Keep the grid local to its sector. A change in angle only stretches the cells.
+		const rows = Math.max(turns, Math.ceil(Math.sqrt(list.length)));
+		const hubRow = rows * 0.52;
+		const rh = lerp(r0, r1, hubRow / rows);
+		for (let y = 0; y < rows; y++) {
+			const r = lerp(r0, r1, (y + 0.5) / rows);
+			// rounded up, so the web always has a cell of its own for every note
+			const m = Math.max(Math.ceil((2 * r * (list.length + 2)) / ((r0 + r1) * rows)), 1);
 			for (let x = 0; x < m; x++) {
 				const a = a0 + (wide * (x + 0.5)) / m;
-				cells.push({ p: at(r, a), far: Math.hypot(r - rh, r * (a - mid)) });
+				cells.push({ p: at(r, a), far: Math.hypot(y + 0.5 - hubRow, x - (m - 1) / 2) });
 			}
 		}
 		cells.sort((a, b) => a.far - b.far);

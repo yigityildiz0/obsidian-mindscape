@@ -702,6 +702,7 @@ export class ControlPanel {
 		const host = this.presetHost;
 		if (!host) return;
 		host.empty();
+		host.createDiv({ cls: 'gx-preset-label', text: t('preset.looks') });
 		const grid = host.createDiv({ cls: 'gx-cards' });
 		for (const p of STYLE_PRESETS) this.makePresetCard(grid, p, false, 0);
 		const custom = this.settings.customPresets;

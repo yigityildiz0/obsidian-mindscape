@@ -464,10 +464,10 @@ export class GraphController {
 
 	private checkSettled(): void {
 		const settled = this.layout.isSettled();
+		// state, not event: whatever took the threads away, a composition that stands still gets them back
+		if (settled && this.renderer?.formMissing) this.renderer.showForm();
 		if (settled && !this.wasSettled) {
 			this.renderer?.refreshClusterClouds(); // 集群云雾按沉降后的坐标重算
-			if (!this.threadsDrawn) this.renderer?.showForm();
-			this.threadsDrawn = false;
 			if (!this.store.data.clusters?.targets) this.settledPlaces.set(this.settings.activePreset, this.store.positions.slice());
 			if (this.settings.physics.cortex > 0) this.renderer?.recolor(); // midline fade follows settled hemispheres
 			this.director?.setDistanceLimits(this.computeFraming().radius);
@@ -1186,14 +1186,12 @@ export class GraphController {
 
 	/** Settled places of looks without a form, so that they come back at once. */
 	private settledPlaces = new Map<string, Float32Array>();
-	private threadsDrawn = false;
 	private reframe = false;
 	private preview: { id: string; look: LookSettings; data: GraphData; positions: Float32Array; layout: LayoutEngine | null } | null = null;
 	private previewTimer = 0;
 
 	private drawThreads = (): void => {
 		this.renderer?.showForm();
-		this.threadsDrawn = !this.preview && !!this.store.data.clusters?.targets;
 	};
 
 	/** Notes glide from where they are to the places of the layout. */

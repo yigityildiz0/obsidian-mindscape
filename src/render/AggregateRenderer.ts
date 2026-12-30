@@ -40,6 +40,7 @@ import { NEUTRAL } from './palette';
 import type { NodeColorFn } from './palette';
 import { buildFieldStars, buildStarfield, createStarDiscTexture, disposeStarfield, fieldStarSize, Twinkler } from './starfield';
 import { FormLayer, type FormPalette } from './FormLayer';
+import { threadNote } from '../layout/clusters';
 import { alongPath, lengths, routeBetween } from '../layout/forms/routes';
 import type { GraphDisplayTransform } from './graphTransform';
 import { fillLinkPositions, fillRevealLinkAttributes, segsFor } from './linkCurves';
@@ -1502,6 +1503,11 @@ export class AggregateRenderer {
 		this.form?.hide();
 	}
 
+	/** A composition is on screen but its threads are not (something hid them and nothing drew them again). */
+	get formMissing(): boolean {
+		return !!this.data.sculpture && !!this.data.clusters?.targets && !this.form?.visible;
+	}
+
 	/** Notes have arrived: draw the threads and the scenery of the current form (or remove them). */
 	showForm(grow = true): void {
 		const { sculpture, clusters } = this.data;
@@ -1551,7 +1557,10 @@ export class AggregateRenderer {
 		this.form?.setStrength(this.formStrength * this.lineBoost * this.brightness);
 		this.form?.setSpeed(this.formSpeed);
 		const none = new Color('#7a87a8');
-		return { shares: this.topicShares(), light: this.tokens.lightMode, color: (i) => (this.data.nodes[i] ? this.colorFn(this.data.nodes[i]) : none) };
+		return { shares: this.topicShares(), light: this.tokens.lightMode, color: (i) => {
+			const node = this.data.nodes[threadNote(this.data.clusters, i)];
+			return node ? this.colorFn(node) : none;
+		} };
 	}
 
 	/** Move the middle of the scene `px` pixels to the right, out from under the panel. */

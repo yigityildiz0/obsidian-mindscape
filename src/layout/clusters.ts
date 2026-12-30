@@ -55,6 +55,15 @@ export function clusterCount(n: number): number {
 	return Math.min(Math.max(Math.round(0.85 * Math.sqrt(n)), n < 12 ? 1 : 4), 28);
 }
 
+/**
+ * The note whose colour the threads at note `i` take: its branch's main note, so that a branch stays one colour
+ * even when a note in it is marked otherwise (the note's own dot keeps that colour). Notes of the middle keep theirs.
+ */
+export function threadNote(plan: ClusterPlan | null | undefined, i: number): number {
+	const k = plan?.cluster[i] ?? 0;
+	return k ? plan!.hubs[k]! : i;
+}
+
 export function buildClusterPlan(input: ClusterInput): ClusterPlan | null {
 	const { nodes, links } = input;
 	const n = nodes.length;
@@ -170,15 +179,23 @@ export function buildClusterPlan(input: ClusterInput): ClusterPlan | null {
 		}
 		let best = -1;
 		let bestScore = 0;
+		// a branch has one colour: while its topic has a main note of its own, a note stays with that topic
+		const kin = ofTopic.get(group[i]!);
 		for (let k = 0; k < K; k++) {
+			if (kin && group[hubs[k]!] !== group[i]) continue;
 			// the centre keeps only what belongs to nobody else
-			const s = score[k]! * (k === 0 ? 0.25 : 1) * (group[hubs[k]!] === group[i] ? 2.2 : 1);
+			const s = score[k]! * (k === 0 ? 0.25 : 1);
 			if (s > bestScore) [best, bestScore] = [k, s];
 		}
 		if (best < 0) {
 			// no link leads anywhere: its topic takes it in, else it joins one of the groups for good
-			const same = ofTopic.get(group[i]!) ?? order;
-			best = same.length ? same[Math.floor(rand(`${nodes[i]!.id}:k`) * same.length) % same.length]! : 0;
+			// highest draw per note and main note: a main note that comes or goes moves only the notes that drew it
+			let draw = -1;
+			best = 0;
+			for (const k of kin ?? order) {
+				const r = rand(`${nodes[i]!.id}|${nodes[hubs[k]!]!.id}`);
+				if (r > draw) [draw, best] = [r, k];
+			}
 		}
 		cluster[i] = best;
 		parent[i] = hubs[best]!;

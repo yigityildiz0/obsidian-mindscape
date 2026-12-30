@@ -42,6 +42,7 @@ export const EN = {
 	'panel.group.effects': 'Effects',
 	// —— v0.3 panel redesign ——
 	'preset.label': 'Presets',
+	'preset.looks': 'Looks',
 	'preset.mine': 'My presets',
 	'preset.sub.galaxy': 'Every topic a planet on its orbit',
 	'preset.sub.minimal': 'No bloom · no stars · restrained',

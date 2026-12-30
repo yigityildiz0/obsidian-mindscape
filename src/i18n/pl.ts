@@ -40,6 +40,7 @@ export const PL: Dict = {
 	'panel.group.effects': 'Efekty',
 	// —— przebudowa panelu ——
 	'preset.label': 'Presety',
+	'preset.looks': 'Widoki',
 	'preset.mine': 'Moje presety',
 	'preset.sub.galaxy': 'Każdy temat to planeta na orbicie',
 	'preset.sub.minimal': 'Bez poświaty · bez gwiazd · stonowane',
